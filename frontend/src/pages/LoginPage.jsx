@@ -96,7 +96,7 @@ const LoginPage = () => {
                             <div className="text-[#8D8D8D]">
                                 {t('no_account')} <Link to="/register" className="text-[#0E6347] font-bold hover:underline cursor-pointer">{t('sign_up_link')}</Link>
                             </div>
-                            <a href="#" className="text-[#0E6347] font-bold hover:underline cursor-pointer">{t('forgot_password')}</a>
+                            <Link to="/forgot-password" className="text-[#0E6347] font-bold hover:underline cursor-pointer">{t('forgot_password')}</Link>
                         </div>
 
                         <button
