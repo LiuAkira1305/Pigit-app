@@ -1,181 +1,275 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { 
-    BookOpen, 
-    Warehouse, 
-    Truck, 
-    Users, 
-    BarChart3, 
-    ArrowRight, 
-    Sparkles,
-    ShieldCheck,
-    Clock
-} from 'lucide-react';
+import { ArrowRight, Plus } from 'lucide-react';
+import AnimatedIcon from '../components/common/AnimatedIcon';
+import { apiFetch, getCurrentUser, canAccessPath } from '../services/api';
+
+const formatVND = (v) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(v) || 0)) + 'đ';
 
 const MenuPage = () => {
-    const modules = [
-        {
-            id: 'tacn',
-            title: 'Module 1: Sổ sách TĂCN',
-            subtitle: 'Thức ăn chăn nuôi & Công nợ',
-            description: 'Quản lý Sổ chính bất biến, Sổ nháp, Ghi nợ khách hàng, Bút toán điều chỉnh và đối soát công nợ.',
-            icon: BookOpen,
-            path: '/admin',
-            badge: 'Đang hoạt động',
-            badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-            stats: '1.284.500.000đ công nợ · 142 khách hàng',
-            primary: true,
-            features: ['Sổ chính (Ledger)', 'Sổ nháp duyệt nợ', 'Ghi nợ tự động', 'Nhật ký kiểm toán']
-        },
-        {
-            id: 'farm',
-            title: 'Module 2: Quản lý Trang trại',
-            subtitle: 'Quản lý chuồng & Đàn heo',
-            description: 'Sơ đồ mặt bằng chuồng trại trực quan, kéo thả bố trí ô chuồng, quản lý heo nái, heo thịt và cảm biến nhiệt ẩm IoT.',
-            icon: Warehouse,
-            path: '/admin/farm',
-            badge: 'Sơ đồ trực quan',
-            badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-            stats: '1.250 con heo · 18 ô chuồng',
-            primary: true,
-            features: ['Sơ đồ chuồng kéo thả', 'Cảm biến nhiệt ẩm IoT', 'Theo dõi sức khỏe', 'Lịch cám & tiêm phòng']
-        },
-        {
-            id: 'delivery',
-            title: 'Module 3: Kho & Vận chuyển',
-            subtitle: 'Điều phối giao cám & Xuất nhập kho',
-            description: 'Theo dõi lộ trình shipper giao hàng, quản lý tồn kho cám các hãng CP, Anco, Cargill và biên bản nhận hàng.',
-            icon: Truck,
-            path: '/admin',
-            badge: '3 đơn chờ giao',
-            badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
-            stats: '3 chuyến đang chạy · 742 bao trong tháng',
-            primary: false,
-            features: ['Điều phối xe tải', 'Xác nhận chữ ký', 'Quản lý tồn kho', 'Đối soát chuyến hàng']
-        },
-        {
-            id: 'hr',
-            title: 'Module 4: Quản lý Nhân sự',
-            subtitle: 'Phân quyền & Đội ngũ vận hành',
-            description: 'Quản lý danh sách nhân viên kho, kỹ thuật viên trại, tài xế giao hàng và phân quyền truy cập hệ thống.',
-            icon: Users,
-            path: '/admin',
-            badge: 'Bảo mật',
-            badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
-            stats: '3 vai trò chính: Admin, Quản lý, Nhân viên',
-            primary: false,
-            features: ['Phân quyền theo vai trò', 'Nhật ký thao tác', 'Thông tin nhân sự', 'Chấm công ca trực']
-        },
-        {
-            id: 'finance',
-            title: 'Module 5: Báo cáo & Tài chính',
-            subtitle: 'Thống kê doanh thu & Dòng tiền',
-            description: 'Báo cáo tổng hợp doanh thu bán cám, biên lợi nhuận chăn nuôi heo và dự báo dòng tiền sắp tới.',
-            icon: BarChart3,
-            path: '/admin',
-            badge: 'Sắp ra mắt',
-            badgeColor: 'bg-gray-100 text-gray-600 border-gray-200',
-            stats: 'Biểu đồ tăng trưởng · Dự báo tài chính',
-            primary: false,
-            features: ['Báo cáo công nợ', 'Phân tích chi phí cám', 'Lợi nhuận theo lứa heo', 'Xuất file Excel/PDF']
-        }
-    ];
+  const user = getCurrentUser();
+  const roleCode = user?.roleCode || '';
+  const firstName = (user?.name || user?.fullName || 'anh/chị').split(' ').slice(-1)[0];
 
-    return (
-        <div className="flex flex-col gap-6 max-w-[1500px] mx-auto pb-12 animate-in fade-in duration-200">
-            {/* Header Banner */}
-            <div className="bg-gradient-to-r from-[#0B4E3A] to-[#166549] text-white rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div>
-                    <div className="inline-flex items-center gap-2 bg-white/10 px-3 py-1 rounded-full text-xs font-semibold text-emerald-200 mb-3 border border-white/10">
-                        <Sparkles size={14} />
-                        <span>Hệ thống Quản lý Trang trại & Thức ăn Pigit</span>
-                    </div>
-                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                        Menu Phân Hệ Trung Tâm
-                    </h1>
-                    <p className="text-emerald-100/80 text-xs sm:text-sm mt-1.5 max-w-xl leading-relaxed">
-                        Chào mừng bạn quay lại hệ thống. Vui lòng chọn phân hệ nghiệp vụ bạn muốn làm việc bên dưới để bắt đầu.
-                    </p>
-                </div>
+  const [stats, setStats] = useState({
+    pendingDrafts: 0,
+    totalDebt: 0,
+    totalCollected: 0,
+    customerCount: 0,
+    totalStockBags: 0,
+    expiringLots: 0,
+    totalPigs: 0,
+    activeTrips: 0,
+    mismatchOrders: 0,
+    staffCount: 0
+  });
 
-                <div className="flex items-center gap-3">
-                    <Link
-                        to="/admin"
-                        className="px-5 py-3 rounded-2xl bg-white text-[#0B4E3A] hover:bg-emerald-50 font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center gap-2"
-                    >
-                        <span>Vào Sổ sách TĂCN</span>
-                        <ArrowRight size={16} />
-                    </Link>
-                </div>
+  useEffect(() => {
+    const safe = (p) => apiFetch(p).catch(() => null);
+    Promise.all([
+      canAccessPath(roleCode, '/admin/drafts') ? safe('/drafts') : null,
+      canAccessPath(roleCode, '/admin/customers') ? safe('/customers') : null,
+      canAccessPath(roleCode, '/admin/inventory') ? safe('/inventory/overview') : null,
+      canAccessPath(roleCode, '/admin/farm') ? safe('/farm/overview') : null,
+      canAccessPath(roleCode, '/admin/delivery') ? safe('/logistics/overview') : null,
+      canAccessPath(roleCode, '/admin/hr') ? safe('/hr/overview') : null
+    ]).then(([drafts, customers, inv, farm, logi, hr]) => {
+      const pendingDrafts = (drafts || []).filter((d) => d.status === 'PENDING').length;
+      const totalDebt = (customers || []).reduce((s, c) => s + Number(c.current_debt || 0), 0);
+      const totalCollected = (customers || []).reduce((s, c) => s + Number(c.total_paid || 0), 0);
+      const totalStockBags = (inv?.products || []).reduce((s, p) => s + Number(p.home_stock || 0) + Number(p.farm_stock || 0), 0);
+      const expiringLots = (inv?.lots || []).filter((l) => Number(l.days_left ?? 99) <= 30 && Number(l.days_left ?? 99) >= 0).length;
+      const totalPigs = (farm?.pens || []).reduce((s, p) => s + Number(p.current_qty || 0), 0);
+      const activeTrips = (logi?.trips || []).filter((t) => t.trip_status !== 'COMPLETED_LOCKED').length;
+      const mismatchOrders = (logi?.orders || []).filter((o) => o.order_status === 'MISMATCH_QTY').length;
+      const staffCount = (hr?.payrolls || []).length;
+
+      setStats({
+        pendingDrafts,
+        totalDebt,
+        totalCollected,
+        customerCount: (customers || []).length,
+        totalStockBags,
+        expiringLots,
+        totalPigs,
+        activeTrips,
+        mismatchOrders,
+        staffCount
+      });
+    });
+  }, [roleCode]);
+
+  const workspaces = [
+    {
+      id: 'ledger-sales',
+      title: 'Sổ sách & Bán cám',
+      subtitle: 'Ghi nợ nhanh, duyệt sổ nháp & sổ chính',
+      description: 'Bán cám tại quầy hoặc giao tận trại, tự động tính chiết khấu cho đại lý và lưu lịch sử thu nợ rõ ràng.',
+      animIcon: 'ledger',
+      path: '/admin',
+      badge: `${stats.pendingDrafts} phiếu chờ duyệt`,
+      badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
+      accentBorder: 'hover:border-[#22C55E]',
+      stats: `${formatVND(stats.totalDebt)} dư nợ · ${stats.customerCount} khách hàng`,
+      features: ['Sổ chính minh bạch', 'Bán hàng tại quầy', 'Duyệt phiếu nháp', 'Theo dõi thu nợ']
+    },
+    {
+      id: 'inventory',
+      title: 'Kho cám & Bảng giá',
+      subtitle: 'Quản lý lô hàng, hạn dùng & giá sỉ lẻ',
+      description: 'Tự động nhắc lô cám sắp hết hạn để xuất bán trước, kiểm soát tồn kho tại cửa hàng lẫn các khu trại.',
+      animIcon: 'package',
+      path: '/admin/inventory',
+      badge: `${stats.totalStockBags.toLocaleString('vi-VN')} bao tồn`,
+      badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      accentBorder: 'hover:border-amber-400',
+      stats: `${stats.expiringLots} lô cận hạn cần ưu tiên xuất`,
+      features: ['Tồn kho theo lô', 'Nhập cám từ hãng', 'Danh mục mặt hàng', 'Tính giá sỉ tự động']
+    },
+    {
+      id: 'farm',
+      title: 'Trang trại & Đàn heo',
+      subtitle: 'Sơ đồ chuồng, cho ăn & theo dõi sức khỏe',
+      description: 'Quan sát trực quan từng ô chuồng, ghi nhận lượng cám ăn mỗi ngày, tốc độ tăng cân và cảnh báo thú y kịp thời.',
+      animIcon: 'pig',
+      path: '/admin/farm',
+      badge: `${stats.totalPigs} con heo`,
+      badgeColor: 'bg-pink-100 text-pink-800 border-pink-200',
+      accentBorder: 'hover:border-pink-400',
+      stats: 'Theo dõi trực tiếp các khu chuồng',
+      features: ['Sơ đồ chuồng trực quan', 'Nhật ký cho ăn', 'Cân xuất chuồng', 'Cảnh báo sức khỏe']
+    },
+    {
+      id: 'delivery',
+      title: 'Điều phối Giao hàng',
+      subtitle: 'Gộp đơn theo tuyến & xác nhận giao tận nơi',
+      description: 'Xếp các đơn cùng tuyến lên xe tải, theo dõi lộ trình tài xế và tự động cộng sổ nợ ngay khi giao xong.',
+      animIcon: 'truck',
+      path: '/admin/delivery',
+      badge: `${stats.activeTrips} chuyến đang chạy`,
+      badgeColor: 'bg-sky-100 text-sky-800 border-sky-200',
+      accentBorder: 'hover:border-sky-400',
+      stats: `${stats.mismatchOrders} đơn lệch số lượng cần xử lý`,
+      features: ['Gộp đơn cùng tuyến', 'Phân công tài xế', 'Cập nhật điểm giao', 'Đối soát hàng lệch']
+    },
+    {
+      id: 'hr',
+      title: 'Nhân sự & Tiền lương',
+      subtitle: 'Chấm công ca làm, tính lương & thù lao xe',
+      description: 'Ghi nhận buổi làm của anh em trại và cửa hàng, tự động tổng hợp lương tháng cùng tiền chuyến của tài xế.',
+      animIcon: 'coin',
+      path: '/admin/hr',
+      badge: `${stats.staffCount} bảng lương`,
+      badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
+      accentBorder: 'hover:border-amber-400',
+      stats: 'Chốt lương minh bạch hàng tháng',
+      features: ['Chấm công nhanh', 'Phiếu lương rõ ràng', 'Thù lao theo chuyến', 'Phân quyền nhân viên']
+    },
+    {
+      id: 'portal',
+      title: 'Khách hàng & Cổng tra cứu',
+      subtitle: 'Danh bạ hộ nuôi & trang tự xem công nợ',
+      description: 'Khách mua cám có thể tự xem hành trình xe giao tới trại, đối chiếu hóa đơn và lịch sử trả tiền.',
+      animIcon: 'star',
+      path: '/admin/portal',
+      badge: `${stats.customerCount} hộ/đại lý`,
+      badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      accentBorder: 'hover:border-[#22C55E]',
+      stats: 'Minh bạch hóa đơn & công nợ 24/7',
+      features: ['Theo dõi xe giao cám', 'Chi tiết đơn hàng', 'Sao kê công nợ', 'Bảo mật từng tài khoản']
+    }
+  ].filter((ws) => canAccessPath(roleCode, ws.path));
+
+  return (
+    <div className="flex flex-col gap-6 max-w-[1500px] mx-auto pb-12 animate-pop">
+      {/* Friendly Mascot Hero Banner */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#0B4E3A] via-[#0F6447] to-[#167956] text-white rounded-[32px] p-6 sm:p-8 shadow-soft border-2 border-[#187D59]">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-white/15 border-2 border-white/25 p-2 flex items-center justify-center shrink-0 animate-float shadow-lg">
+              <img
+                src="/Pigit_image.png"
+                alt="Linh vật Pigit"
+                className="w-full h-full object-contain"
+              />
             </div>
 
-            {/* Modules Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {modules.map((mod) => {
-                    const Icon = mod.icon;
-                    return (
-                        <Link
-                            key={mod.id}
-                            to={mod.path}
-                            className={`group relative bg-white rounded-2xl p-6 border transition-all duration-200 flex flex-col justify-between hover:shadow-md hover:-translate-y-0.5 ${
-                                mod.primary 
-                                    ? 'border-emerald-200 ring-2 ring-emerald-500/10' 
-                                    : 'border-gray-100 hover:border-gray-200'
-                            }`}
-                        >
-                            <div>
-                                {/* Top Row */}
-                                <div className="flex items-center justify-between mb-4">
-                                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${
-                                        mod.primary 
-                                            ? 'bg-[#0B4E3A] text-white shadow-sm group-hover:scale-105' 
-                                            : 'bg-gray-100 text-gray-700 group-hover:bg-[#0B4E3A] group-hover:text-white'
-                                    }`}>
-                                        <Icon size={24} strokeWidth={2} />
-                                    </div>
-                                    <span className={`px-3 py-1 rounded-full text-[11px] font-bold border ${mod.badgeColor}`}>
-                                        {mod.badge}
-                                    </span>
-                                </div>
-
-                                {/* Title & Subtitle */}
-                                <h3 className="text-base font-bold text-gray-900 group-hover:text-[#0B4E3A] transition-colors leading-snug">
-                                    {mod.title}
-                                </h3>
-                                <p className="text-xs font-semibold text-emerald-800/80 mt-0.5">
-                                    {mod.subtitle}
-                                </p>
-                                <p className="text-xs text-gray-500 mt-2.5 leading-relaxed line-clamp-3">
-                                    {mod.description}
-                                </p>
-
-                                {/* Feature Tags */}
-                                <div className="flex flex-wrap gap-1.5 mt-4">
-                                    {mod.features.map((f, idx) => (
-                                        <span key={idx} className="bg-gray-50 text-gray-600 text-[10px] font-medium px-2 py-0.5 rounded-md border border-gray-100">
-                                            {f}
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* Bottom Row */}
-                            <div className="pt-5 mt-4 border-t border-gray-100 flex items-center justify-between">
-                                <span className="text-[11px] text-gray-400 font-medium truncate max-w-[200px]">
-                                    {mod.stats}
-                                </span>
-                                <span className="text-xs font-bold text-[#0B4E3A] flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                                    <span>Truy cập</span>
-                                    <ArrowRight size={14} />
-                                </span>
-                            </div>
-                        </Link>
-                    );
-                })}
+            <div>
+              <div className="inline-flex items-center gap-2 bg-white/15 px-3.5 py-1 rounded-full text-xs font-bold text-emerald-100 mb-2 border border-white/15">
+                <AnimatedIcon name="fire" size={18} />
+                <span>Dữ liệu đồng bộ trực tiếp với hệ thống</span>
+              </div>
+              <h2 className="heading-friendly text-2xl sm:text-3xl font-extrabold tracking-tight">
+                Chào ngày mới, {firstName}!
+              </h2>
+              <p className="text-emerald-100/90 text-xs sm:text-sm mt-1 max-w-xl leading-relaxed">
+                Hiện có <strong className="text-amber-300">{stats.pendingDrafts} phiếu nháp</strong> đang chờ duyệt và <strong className="text-emerald-200">{stats.activeTrips} chuyến xe cám</strong> đang giao. Chọn khu vực bên dưới để bắt đầu làm việc nhé!
+              </p>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {canAccessPath(roleCode, '/admin/pos') && (
+              <Link to="/admin/pos" className="btn-duo-leaf px-5 py-3 text-xs sm:text-sm">
+                <Plus size={17} strokeWidth={2.6} />
+                <span>Bán cám &amp; Ghi nợ ngay</span>
+              </Link>
+            )}
+            {canAccessPath(roleCode, '/admin') && (
+              <Link
+                to="/admin"
+                className="px-5 py-3 rounded-2xl bg-white text-[#0B4E3A] hover:bg-emerald-50 font-extrabold text-xs sm:text-sm shadow-[0_3px_0_0_#CBE4D5] active:translate-y-[2px] transition-all flex items-center gap-2"
+              >
+                <span>Mở Sổ chính</span>
+                <ArrowRight size={16} />
+              </Link>
+            )}
+          </div>
         </div>
-    );
+
+        {/* Quick Daily Pulse Strip */}
+        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-white/15">
+          <div className="bg-white/10 rounded-2xl px-4 py-3 flex items-center gap-3 border border-white/10">
+            <AnimatedIcon name="money" size={28} />
+            <div>
+              <span className="text-[11px] text-emerald-200 block">Tổng dư nợ hiện tại</span>
+              <span className="heading-friendly text-base sm:text-lg font-extrabold text-white">{formatVND(stats.totalDebt)}</span>
+            </div>
+          </div>
+          <div className="bg-white/10 rounded-2xl px-4 py-3 flex items-center gap-3 border border-white/10">
+            <AnimatedIcon name="package" size={28} />
+            <div>
+              <span className="text-[11px] text-emerald-200 block">Tổng tồn kho cám</span>
+              <span className="heading-friendly text-base sm:text-lg font-extrabold text-white">{stats.totalStockBags.toLocaleString('vi-VN')} bao</span>
+            </div>
+          </div>
+          <div className="bg-white/10 rounded-2xl px-4 py-3 flex items-center gap-3 border border-white/10">
+            <AnimatedIcon name="pig" size={28} />
+            <div>
+              <span className="text-[11px] text-emerald-200 block">Đàn heo tại trại</span>
+              <span className="heading-friendly text-base sm:text-lg font-extrabold text-white">{stats.totalPigs} con</span>
+            </div>
+          </div>
+          <div className="bg-white/10 rounded-2xl px-4 py-3 flex items-center gap-3 border border-white/10">
+            <AnimatedIcon name="trophy" size={28} />
+            <div>
+              <span className="text-[11px] text-emerald-200 block">Đã thu khách hàng</span>
+              <span className="heading-friendly text-base sm:text-lg font-extrabold text-amber-300">{formatVND(stats.totalCollected)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Workspaces Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {workspaces.map((ws) => (
+          <Link
+            key={ws.id}
+            to={ws.path}
+            className={`group bg-white rounded-3xl p-6 border-2 border-[#DFEDE4] border-b-4 transition-all duration-200 flex flex-col justify-between hover:-translate-y-1 hover:shadow-soft ${ws.accentBorder}`}
+          >
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div className="w-14 h-14 rounded-2xl bg-[#F2FAF5] border-2 border-[#D9ECE0] flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <AnimatedIcon name={ws.animIcon} size={36} />
+                </div>
+                <span className={`px-3 py-1 rounded-full text-[11px] font-extrabold border ${ws.badgeColor}`}>
+                  {ws.badge}
+                </span>
+              </div>
+
+              <h3 className="heading-friendly text-xl font-extrabold text-gray-900 group-hover:text-[#0B4E3A] transition-colors leading-snug">
+                {ws.title}
+              </h3>
+              <p className="text-xs font-bold text-[#15803D] mt-0.5">{ws.subtitle}</p>
+              <p className="text-xs text-gray-600 mt-2.5 leading-relaxed">{ws.description}</p>
+
+              <div className="flex flex-wrap gap-1.5 mt-4">
+                {ws.features.map((f, idx) => (
+                  <span
+                    key={idx}
+                    className="bg-[#F6FBF8] text-[#1E4635] text-[11px] font-semibold px-2.5 py-1 rounded-xl border border-[#DFEDE4]"
+                  >
+                    {f}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-4 mt-5 border-t border-gray-100 flex items-center justify-between">
+              <span className="text-[11px] text-gray-500 font-semibold truncate max-w-[210px]">
+                {ws.stats}
+              </span>
+              <span className="text-xs font-extrabold text-[#15803D] flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                <span>Mở ngay</span>
+                <ArrowRight size={15} strokeWidth={2.5} />
+              </span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
 };
 
 export default MenuPage;
-

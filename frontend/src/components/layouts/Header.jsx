@@ -1,194 +1,211 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation, Link } from 'react-router-dom';
-import { Search, Calendar, Bell } from 'lucide-react';
+import { useLocation, Link, useNavigate } from 'react-router-dom';
+import { Search, Calendar, Bell, CheckCheck, Menu, ChevronRight } from 'lucide-react';
+import AnimatedIcon from '../common/AnimatedIcon';
+import { apiFetch, getCurrentUser } from '../../services/api';
 
-const Header = ({ searchQuery, onSearchChange }) => {
+const NOTIF_META = {
+    PIG_SICK: { badge: 'Sức khỏe trại', icon: 'siren', color: 'bg-rose-100 text-rose-700', path: '/admin/farm-ops?tab=QUARANTINE' },
+    DELIVERY_MISMATCH: { badge: 'Giao hàng', icon: 'truck', color: 'bg-amber-100 text-amber-800', path: '/admin/delivery' },
+    ORDER_AWAITING_CONFIRM: { badge: 'Sổ nháp', icon: 'ledger', color: 'bg-emerald-100 text-emerald-800', path: '/admin/drafts' },
+    NEAR_EXPIRY: { badge: 'Kho cám', icon: 'clock', color: 'bg-orange-100 text-orange-800', path: '/admin/inventory' },
+    LOW_STOCK: { badge: 'Nhập hàng', icon: 'package', color: 'bg-sky-100 text-sky-800', path: '/admin/inventory' },
+};
+
+const Header = ({ searchQuery, onSearchChange, onToggleMenu }) => {
     const location = useLocation();
+    const navigate = useNavigate();
     const path = location.pathname;
 
-    const getRouteMeta = () => {
-        if (path === '/admin/pos') {
-            return {
-                group: 'Sổ sách TĂCN',
-                sub: 'Ghi nợ cho khách (POS)',
-                title: 'Tạo Đơn Hàng Nháp & Kiểm Tra Hạn Mức θ',
-                placeholder: 'Tìm khách hàng, mã cám CP, Cargill...'
-            };
+    const [notifOpen, setNotifOpen] = useState(false);
+    const [notifications, setNotifications] = useState([]);
+    const [user, setUser] = useState(() => getCurrentUser() || { name: 'Pigit', role: '', avatarText: 'P' });
+
+    const loadNotifications = async () => {
+        try {
+            const rows = await apiFetch('/notifications');
+            setNotifications(Array.isArray(rows) ? rows : []);
+        } catch {
+            // keep empty if unavailable
         }
-        if (path === '/admin/drafts') {
-            return {
-                group: 'Sổ sách TĂCN',
-                sub: 'Sổ nháp & Duyệt Commit',
-                title: 'Thẩm Định Sổ Nháp (Draft Ledger Review)',
-                placeholder: 'Tìm mã nháp DN-xxxx, tên khách hàng...'
-            };
-        }
-        if (path === '/admin/debt') {
-            return {
-                group: 'Sổ sách TĂCN',
-                sub: 'Tính sổ & Báo cáo',
-                title: 'Quản Lý Tuổi Nợ & Báo Cáo Tài Chính',
-                placeholder: 'Tìm khách nợ quá hạn, mã đàn heo...'
-            };
-        }
-        if (path === '/admin/customers') {
-            return {
-                group: 'Sổ sách TĂCN',
-                sub: 'Khách hàng',
-                title: 'Hồ Sơ Khách Hàng & Trần Tín Dụng (θ)',
-                placeholder: 'Tìm tên đại lý, SĐT, địa chỉ thôn xã...'
-            };
-        }
-        if (path === '/admin/inventory') {
-            return {
-                group: 'Sổ sách TĂCN',
-                sub: 'Sản phẩm & Kho',
-                title: 'Quản Lý Lô Tồn Kho FIFO & Bậc Giá Cám',
-                placeholder: 'Tìm mã lô LOT-xxxx, mã cám, hãng SX...'
-            };
-        }
-        if (path === '/admin/farm') {
-            return {
-                group: 'Trang trại Pigit',
-                sub: 'Sơ đồ đàn heo',
-                title: 'Sơ đồ Trang Trại & Chuồng Nuôi',
-                placeholder: 'Tìm ô chuồng, giống heo...'
-            };
-        }
-        if (path === '/admin/users' || path === '/admin/employees') {
-            return {
-                group: 'Pigit Hệ thống',
-                sub: 'Quản lý nhân sự & RBAC',
-                title: 'Quản lý Tài Khoản & Phân Quyền (SSoD)',
-                placeholder: 'Tìm người dùng, email, role...'
-            };
-        }
-        if (path === '/admin/settings') {
-            return {
-                group: 'Pigit Hệ thống',
-                sub: 'Cài đặt tài khoản',
-                title: 'Cài đặt tài khoản (Settings)',
-                placeholder: 'Tìm mục cài đặt, bảo mật...'
-            };
-        }
-        if (path === '/admin/menu' || path === '/admin/overview') {
-            return {
-                group: 'Pigit Hệ thống',
-                sub: 'Menu Phân hệ',
-                title: 'Menu Phân Hệ Trung Tâm',
-                placeholder: 'Tìm phân hệ, chức năng...'
-            };
-        }
-        return {
-            group: 'Sổ sách TĂCN',
-            sub: 'Sổ chính',
-            title: 'Sổ chính (Ledger)',
-            placeholder: 'Tìm khách hàng, mã bút toán'
+    };
+
+    useEffect(() => {
+        const refreshUser = () => {
+            const u = getCurrentUser();
+            if (u) setUser(u);
         };
+        refreshUser();
+        loadNotifications();
+        window.addEventListener('storage', refreshUser);
+        return () => window.removeEventListener('storage', refreshUser);
+    }, [location.pathname]);
+
+    const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+    const markAllAsRead = async () => {
+        try {
+            await apiFetch('/notifications/read-all', { method: 'POST' });
+            setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+        } catch {
+            // ignore
+        }
+    };
+
+    const handleNotificationClick = async (notif) => {
+        try {
+            await apiFetch(`/notifications/${notif.notification_id}/read`, { method: 'PATCH' });
+            setNotifications((prev) =>
+                prev.map((n) => (n.notification_id === notif.notification_id ? { ...n, is_read: true } : n))
+            );
+        } catch {
+            // ignore
+        }
+        setNotifOpen(false);
+        const meta = NOTIF_META[notif.type] || { path: '/admin' };
+        navigate(meta.path);
+    };
+
+    const getRouteMeta = () => {
+        if (path === '/admin/pos') return { group: 'Sổ sách & Kho cám', sub: 'Bán hàng & Ghi nợ', title: 'Lập Đơn Bán Cám & Ghi Nợ', icon: 'package', placeholder: 'Tìm tên khách hàng, mã cám...' };
+        if (path === '/admin/drafts') return { group: 'Sổ sách & Kho cám', sub: 'Sổ nháp chờ duyệt', title: 'Duyệt Phiếu Sổ Nháp', icon: 'ledger', placeholder: 'Tìm mã phiếu nháp, tên khách...' };
+        if (path === '/admin/debt') return { group: 'Sổ sách & Kho cám', sub: 'Công nợ & Báo cáo', title: 'Theo Dõi Công Nợ & Doanh Thu', icon: 'chart', placeholder: 'Tìm khách hàng đang nợ...' };
+        if (path === '/admin/customers') return { group: 'Sổ sách & Kho cám', sub: 'Khách hàng', title: 'Danh Bạ Khách Hàng & Hạn Mức Nợ', icon: 'heart', placeholder: 'Tìm tên hộ nuôi, số điện thoại...' };
+        if (path === '/admin/inventory') return { group: 'Sổ sách & Kho cám', sub: 'Kho cám & Bảng giá', title: 'Quản Lý Kho Cám & Giá Bán', icon: 'package', placeholder: 'Tìm lô hàng, tên cám...' };
+        if (path === '/admin/farm') return { group: 'Trang trại Pigit', sub: 'Sơ đồ chuồng nuôi', title: 'Sơ Đồ Khu Chuồng Nuôi', icon: 'pig', placeholder: 'Tìm ô chuồng...' };
+        if (path === '/admin/farm-ops') return { group: 'Trang trại Pigit', sub: 'Chăm sóc & Xuất bán', title: 'Nhật Ký Đàn Heo & Tăng Trọng', icon: 'seedling', placeholder: 'Tìm lứa heo, ô chuồng...' };
+        if (path === '/admin/delivery') return { group: 'Giao hàng', sub: 'Điều phối xe tải', title: 'Xếp Chuyến Giao Cám & Theo Dõi Xe', icon: 'truck', placeholder: 'Tìm mã chuyến, tài xế...' };
+        if (path === '/admin/hr') return { group: 'Nhân sự & Lương', sub: 'Chấm công & Bảng lương', title: 'Chấm Công, Lương Tháng & Thù Lao Xe', icon: 'coin', placeholder: 'Tìm nhân viên, tài xế...' };
+        if (path === '/admin/portal') return { group: 'Khách hàng', sub: 'Cổng tra cứu trực tuyến', title: 'Cổng Thông Tin Dành Cho Khách Hàng', icon: 'star', placeholder: 'Tìm mã đơn hàng...' };
+        if (path === '/admin/users' || path === '/admin/employees') return { group: 'Nhân sự & Lương', sub: 'Tài khoản & Vai trò', title: 'Quản Lý Tài Khoản Nhân Viên', icon: 'shield', placeholder: 'Tìm họ tên, SĐT...' };
+        if (path === '/admin/settings') return { group: 'Tài khoản', sub: 'Cài đặt cá nhân', title: 'Hồ Sơ & Tùy Chỉnh Của Bạn', icon: 'sparkles', placeholder: 'Tìm mục cài đặt...' };
+        if (path === '/admin/menu' || path === '/admin/overview') return { group: 'Pigit', sub: 'Không gian làm việc', title: 'Tổng Quan Hoạt Động Hôm Nay', icon: 'wave', placeholder: 'Tìm nhanh chức năng...' };
+        return { group: 'Sổ sách & Kho cám', sub: 'Sổ chính', title: 'Sổ Chính Công Nợ & Giao Dịch', icon: 'money', placeholder: 'Tìm tên khách hàng, mã giao dịch...' };
     };
 
     const meta = getRouteMeta();
 
-    const [user, setUser] = useState({
-        name: 'Nguyễn Văn Phúc',
-        role: 'Admin',
-        avatarText: 'P',
-        avatarBg: '#0B4E3A',
-        avatarColor: '#ffffff',
-        avatarImage: ''
-    });
-
-    useEffect(() => {
-        const loadUser = () => {
-            const storedUser = localStorage.getItem('currentUser');
-            if (storedUser) {
-                try {
-                    const parsed = JSON.parse(storedUser);
-                    setUser({
-                        name: parsed.name || 'Nguyễn Văn Phúc',
-                        role: parsed.role || 'Admin',
-                        avatarText: parsed.avatarText || (parsed.name ? parsed.name.charAt(0) : 'P'),
-                        avatarBg: parsed.avatarBg || '#0B4E3A',
-                        avatarColor: parsed.avatarColor || '#ffffff',
-                        avatarImage: parsed.avatarImage || ''
-                    });
-                } catch (e) {
-                    // Keep default
-                }
-            }
-        };
-
-        loadUser();
-        window.addEventListener('storage', loadUser);
-        return () => window.removeEventListener('storage', loadUser);
-    }, [location.pathname]);
-
     return (
-        <header className="h-[74px] bg-white border-b border-gray-100 flex items-center justify-between px-6 z-10 shrink-0">
-            {/* Left: Breadcrumb & Title */}
-            <div className="flex flex-col">
-                <div className="flex items-center gap-1.5 text-xs text-gray-400 font-medium">
-                    <span>{meta.group}</span>
-                    <span>&gt;</span>
-                    <span className="text-gray-600">{meta.sub}</span>
+        <header className="h-[74px] bg-white border-b-2 border-[#E3EFE7] flex items-center justify-between px-4 sm:px-6 z-20 shrink-0 relative">
+            <div className="flex items-center gap-3 min-w-0">
+                <button
+                    type="button"
+                    onClick={onToggleMenu}
+                    aria-label="Mở danh mục"
+                    className="lg:hidden p-2 rounded-xl border border-[#D7EAE0] text-[#0B4E3A] hover:bg-[#EAF6EE] cursor-pointer"
+                >
+                    <Menu size={20} />
+                </button>
+
+                <AnimatedIcon name={meta.icon} size={32} className="hidden sm:block" />
+
+                <div className="flex flex-col min-w-0">
+                    <div className="flex items-center gap-1 text-xs text-gray-500 font-semibold">
+                        <span className="truncate">{meta.group}</span>
+                        <ChevronRight size={13} className="text-gray-400 shrink-0" />
+                        <span className="text-[#15803D] truncate">{meta.sub}</span>
+                    </div>
+                    <h1 className="heading-friendly text-lg sm:text-[22px] font-extrabold text-[#0F291E] leading-tight truncate">
+                        {meta.title}
+                    </h1>
                 </div>
-                <h1 className="text-xl sm:text-[22px] font-bold text-gray-900 leading-tight">
-                    {meta.title}
-                </h1>
             </div>
 
-            {/* Middle: Search Box */}
-            <div className="relative w-72 lg:w-80">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <div className="hidden md:block relative w-64 lg:w-80">
+                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-700/60" />
                 <input
                     type="text"
                     placeholder={meta.placeholder}
                     value={searchQuery || ''}
                     onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-gray-200 focus:outline-none focus:border-[#0B4E3A] focus:ring-1 focus:ring-[#0B4E3A]/20 transition-all text-gray-800 placeholder-gray-400 bg-gray-50/50"
+                    className="w-full pl-9 pr-4 py-2 text-xs font-medium rounded-2xl border-2 border-[#DFEDE4] focus:outline-none focus:border-[#22C55E] transition-all text-gray-800 placeholder-gray-400 bg-[#F7FBF8]"
                 />
             </div>
 
-            {/* Right: Date Picker, Notification & Profile Link */}
-            <div className="flex items-center gap-4">
-                <button 
-                    type="button"
-                    className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors shadow-2xs"
-                >
-                    <Calendar size={14} className="text-[#0B4E3A]" />
-                    <span>26/09 ÂL - 04/11/2026</span>
-                </button>
+            <div className="flex items-center gap-2.5 sm:gap-3.5">
+                <div className="hidden xl:flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-[#F2F9F5] border-2 border-[#D9ECE0] text-xs font-bold text-[#0B4E3A]">
+                    <Calendar size={14} className="text-[#16A34A]" />
+                    <span>{new Date().toLocaleDateString('vi-VN')}</span>
+                </div>
 
-                <button 
-                    type="button"
-                    className="relative p-2 rounded-xl text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
-                    title="Thông báo"
-                >
-                    <Bell size={18} />
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white"></span>
-                </button>
-
-                <Link 
-                    to="/admin/settings"
-                    className="flex items-center gap-3 pl-2 border-l border-gray-200 hover:opacity-85 transition-opacity"
-                    title="Tùy chỉnh thông tin trong Cài đặt"
-                >
-                    <div 
-                        className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shadow-xs transition-transform hover:scale-105 shrink-0 overflow-hidden"
-                        style={{ 
-                            backgroundColor: user.avatarBg,
-                            color: user.avatarColor
-                        }}
+                <div className="relative">
+                    <button
+                        type="button"
+                        onClick={() => setNotifOpen(!notifOpen)}
+                        aria-label="Thông báo"
+                        className="relative p-2.5 rounded-2xl bg-[#F4FAF6] border-2 border-[#DFEDE4] text-[#0B4E3A] hover:border-[#22C55E] transition-all cursor-pointer"
                     >
-                        {user.avatarImage ? (
-                            <img src={user.avatarImage} alt="Avatar" className="w-full h-full object-cover" />
-                        ) : (
-                            user.avatarText
+                        <Bell size={18} />
+                        {unreadCount > 0 && (
+                            <span className="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-white">
+                                {unreadCount}
+                            </span>
                         )}
+                    </button>
+
+                    {notifOpen && (
+                        <div className="absolute right-0 mt-2.5 w-80 sm:w-96 bg-white rounded-3xl shadow-2xl border-2 border-[#D7EAE0] p-4 z-50 animate-pop">
+                            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                                <div className="flex items-center gap-2">
+                                    <AnimatedIcon name="bell" size={24} />
+                                    <div>
+                                        <h4 className="text-sm font-extrabold text-gray-900">Thông báo hệ thống</h4>
+                                        <span className="text-[11px] font-medium text-gray-500">
+                                            {unreadCount} tin mới chưa đọc
+                                        </span>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={markAllAsRead}
+                                    className="text-[11px] font-bold text-[#15803D] hover:underline flex items-center gap-1 cursor-pointer"
+                                >
+                                    <CheckCheck size={14} />
+                                    <span>Đọc tất cả</span>
+                                </button>
+                            </div>
+
+                            <div className="max-h-80 overflow-y-auto space-y-1.5 my-2">
+                                {notifications.length === 0 ? (
+                                    <p className="text-center py-6 text-xs text-gray-400">Chưa có thông báo mới.</p>
+                                ) : (
+                                    notifications.map((n) => {
+                                        const info = NOTIF_META[n.type] || { badge: 'Hệ thống', icon: 'bell', color: 'bg-gray-100 text-gray-700' };
+                                        return (
+                                            <button
+                                                key={n.notification_id}
+                                                type="button"
+                                                onClick={() => handleNotificationClick(n)}
+                                                className={`w-full text-left p-3 rounded-2xl transition-all flex items-start gap-3 cursor-pointer ${
+                                                    n.is_read ? 'opacity-70 hover:bg-gray-50' : 'bg-[#F1F9F4] hover:bg-[#E4F4EA] border border-[#CFE7D8]'
+                                                }`}
+                                            >
+                                                <AnimatedIcon name={info.icon} size={22} className="mt-0.5" />
+                                                <div className="flex-1 min-w-0">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${info.color}`}>
+                                                        {info.badge}
+                                                    </span>
+                                                    <p className="text-xs font-bold text-gray-900 mt-1">{n.title}</p>
+                                                </div>
+                                            </button>
+                                        );
+                                    })
+                                )}
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                <Link
+                    to="/admin/settings"
+                    className="flex items-center gap-2.5 pl-2.5 border-l border-gray-200 hover:opacity-90 transition-opacity"
+                >
+                    <div className="w-10 h-10 rounded-2xl bg-[#0B4E3A] text-white flex items-center justify-center font-extrabold text-sm shadow-sm border-2 border-[#CBE4D5]">
+                        {user.avatarText || (user.name ? user.name.charAt(0).toUpperCase() : 'P')}
                     </div>
                     <div className="hidden xl:flex flex-col text-left">
-                        <span className="text-xs font-bold text-gray-900 leading-snug">{user.name}</span>
-                        <span className="text-[11px] text-gray-500 font-medium capitalize">{user.role}</span>
+                        <span className="text-xs font-extrabold text-gray-900 leading-snug">{user.name}</span>
+                        <span className="text-[11px] text-emerald-700 font-semibold">{user.role}</span>
                     </div>
                 </Link>
             </div>
