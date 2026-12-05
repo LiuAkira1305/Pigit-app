@@ -1,5 +1,5 @@
 server:
-  port: ${PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
   servlet:
     context-path: /
   error:
@@ -11,8 +11,8 @@ spring:
     name: pigit-backend
 
   datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:pigit}?useSSL=false&serverTimezone=UTC&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
-    username: ${DB_USERNAME:root}
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:farm_management}?useSSL=false&serverTimezone=UTC&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&characterEncoding=UTF-8}
+    username: ${DB_USERNAME:${DB_USER:root}}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
@@ -25,7 +25,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${JPA_DDL_AUTO:none}
       naming:
         physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
     show-sql: false
@@ -37,10 +37,10 @@ spring:
         jdbc:
           "[time_zone]": UTC
 
-# JWT Configuration
+# JWT Configuration (override via JWT_SECRET env var in production)
 jwt:
   secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-  expiration: ${JWT_EXPIRATION_MS:86400000} # 24 hours in ms
+  expiration: ${JWT_EXPIRATION_MS:${JWT_EXPIRATION:86400000}} # 24 hours in ms
   refresh-token:
     expiration: ${JWT_REFRESH_EXPIRATION_MS:604800000} # 7 days in ms
 
@@ -51,6 +51,7 @@ springdoc:
     enabled: true
   swagger-ui:
     path: /swagger-ui.html
+    enabled: ${SWAGGER_ENABLED:true}
     operations-sorter: alpha
     tags-sorter: alpha
     try-it-out-enabled: true

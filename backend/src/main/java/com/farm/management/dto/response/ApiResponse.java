@@ -18,6 +18,8 @@ public class ApiResponse<T> {
 
     private String message;
 
+    private String error;
+
     private T data;
 
     private Object errors;
@@ -44,6 +46,7 @@ public class ApiResponse<T> {
         return ApiResponse.<T>builder()
                 .success(false)
                 .message(message)
+                .error(message)
                 .build();
     }
 
@@ -51,6 +54,7 @@ public class ApiResponse<T> {
         return ApiResponse.<T>builder()
                 .success(false)
                 .message(message)
+                .error(message)
                 .errors(errors)
                 .build();
     }

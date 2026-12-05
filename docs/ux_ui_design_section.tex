@@ -1,0 +1,193 @@
+% =============================================================================
+% SECTION 5.11: UX/UI DESIGN — PIGIT: COMPREHENSIVE FARM MANAGEMENT PLATFORM
+% Prerequisite packages (standard in HCMUT report template):
+% \usepackage{graphicx}
+% \usepackage{float}
+% \usepackage{amsmath, amssymb}
+% =============================================================================
+
+\section{UX/UI Design}
+\label{sec:ux_ui_design}
+
+The User Experience and User Interface (UX/UI) of the \textbf{Pigit} platform are engineered around three foundational principles: \textit{operational clarity}, \textit{strict Static Separation of Duties (SSoD)}, and \textit{adaptive cross-device ergonomics} tailored to users with varying levels of technical literacy in rural agricultural environments. Rather than exposing a monolithic enterprise screen to all actors, Pigit implements a role-adaptive multi-layout architecture across its five core personas: a high-density, dual-sidebar desktop workspace (\texttt{AdminLayout}) for Administrators and Agency Staff; simplified, high-contrast mobile-first field interfaces with large touch targets for Farm Workers and Independent Shippers; and a transparent, read-only self-service portal for Customers.
+
+Visually, the design system adopts a domain-aligned agricultural emerald palette anchored by Deep Forest Green (\texttt{\#0B4E3A} and \texttt{\#0F6447}) for primary navigation rails and sovereign financial commit actions, paired with Soft Sage (\texttt{\#EEF6F2}) and Crisp Alabaster (\texttt{\#F7FAF8}) surfaces to minimize eye strain during prolonged bookkeeping sessions. Semantic color tokens provide immediate cognitive feedback without requiring users to parse dense text: \textit{Emerald} indicates immutable Main Ledger entries, healthy swine pens, and compliant SSoD states; \textit{Amber} highlights pending Draft Ledger approvals, near-expiry FIFO feed lots, and delivery quantity discrepancies; and \textit{Rose} flags overdue debt exceeding 90 days ($>90\text{d}$), credit ceiling ($\theta_u$) breaches, and critical quarantine alerts. Typography pairs \textit{Plus Jakarta Sans}—selected for its clear tabular numerals in financial ledgers—with \textit{Montserrat} on brand entry screens. Furthermore, to bridge formal accounting with traditional Vietnamese rural bookkeeping habits, transaction headers and ledger filters natively display synchronized \textbf{Lunar--Solar dual timestamps} (\textit{Âm lịch -- Dương lịch}) alongside real-time bilingual switching (\texttt{i18next} Vietnamese/English) and a centralized top-bar \textbf{Notification Center} tracking cross-module operational alerts.
+
+% -----------------------------------------------------------------------------
+% 5.11.1 Authentication, Workspace Navigation, and RBAC Governance
+% -----------------------------------------------------------------------------
+\subsection{Authentication, Workspace Shell, and RBAC Governance Interfaces}
+\label{subsec:ui_auth_rbac}
+
+Entry into the Pigit ecosystem is governed by a unified authentication flow and role-based route guards that direct each authenticated user to their designated operational layout while enforcing account-level security policies.
+
+\begin{itemize}
+    \item \textbf{1. Split-Screen Authentication \& Onboarding Views:} The Login, Registration, and Password Recovery screens employ a balanced two-column split layout. The left viewport showcases Pigit's agricultural brand identity over a soft mint canvas, while the right viewport houses an elevated Deep Emerald form container (\texttt{\#0F6447}) with rounded geometry. Interactive usability features include inline password visibility toggles, real-time regular-expression credential validation, a 6-digit OTP verification stepper for self-service password recovery, Single Sign-On (SSO) integration, and a persistent top-right language switcher.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.92\textwidth]{images/ui/fig_ui_auth_login.png}
+        \caption{Split-screen Login Interface featuring bilingual switching and credential validation.}
+        \label{fig:ui_auth_login}
+    \end{figure}
+
+    \item \textbf{2. Dual-Sidebar Desktop Shell \& Central Module Hub:} Upon authenticating as an Administrator or Staff member, the application renders a structured three-zone workspace shell. A compact $78\text{px}$ dark-emerald \textit{Primary Sidebar} provides single-click switching across the platform's major domains (Commerce \& Ledger, Swine Farm, HR \& Users, Logistics, and Settings), while an adjacent $245\text{px}$ sage-tinted \textit{Contextual Sub-Sidebar} dynamically updates sub-route navigation and surfaces live domain KPI cards (e.g., aggregate receivables, active swine headcount with real-time FCR, or monthly payroll liabilities). A persistent $74\text{px}$ \textit{Top Header} integrates contextual search, Lunar--Solar calendar badges, and an interactive Notification Center popover categorizing unread alerts (quarantine outbreaks, delivery mismatches, near-expiry stock, and pending credit overrides). Additionally, the Central Module Hub (\texttt{/admin/menu}) provides a bird's-eye card directory across all 45 functional screens.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_workspace_hub.png}
+        \caption{Dual-Sidebar Workspace Shell, Notification Center Popover, and Central Module Directory.}
+        \label{fig:ui_workspace_hub}
+    \end{figure}
+
+    \item \textbf{3. User Management \& SSoD Compliance Console:} Accessible exclusively to Administrators, this master--detail interface displays four summary KPI cards atop a filterable account directory (65\% width) paired with a live Role \& SSoD Inspector panel (35\% width). Role pills visually distinguish the five system actors, while an explicit \textit{SSoD Validation Box} audits privilege boundaries—ensuring, for instance, that Agency Staff permitted to stage Draft Orders are structurally barred from executing Main Ledger commits. Administrators can provision accounts, trigger password resets, or lock compromised profiles directly from the inspector.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_user_rbac.png}
+        \caption{User Account Management and Static Separation of Duties (SSoD) Compliance Inspector.}
+        \label{fig:ui_user_rbac}
+    \end{figure}
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+% 5.11.2 Commerce, Dual-Ledger Accounting, and FIFO Inventory Interfaces
+% -----------------------------------------------------------------------------
+\subsection{Commerce, Dual-Ledger Accounting, and FIFO Inventory Interfaces}
+\label{subsec:ui_commerce_ledger}
+
+To eliminate manual bookkeeping errors and unauthorized debt accumulation in feed distribution, the commercial module translates Pigit's Dual-Ledger architecture, FIFO inventory depletion, and mathematical credit controls directly into guided visual workflows.
+
+\begin{itemize}
+    \item \textbf{1. Point-of-Sale (POS) Order Staging \& Credit Ceiling Validator:} Designed as a high-speed 7:5 split workspace for counter staff, the left panel integrates customer lookup and a live product catalog annotated with \texttt{FIFO Rank \#1} batch tags, warehouse stock counts, and automatic volume-tier unit pricing ($P_{\text{net}}$). The right panel acts as an interactive staging cart featuring a fulfillment channel toggle between \textbf{Source A} (\textit{Counter Pickup}) and \textbf{Source B} (\textit{Agency Truck Delivery}). Crucially, an embedded \textit{Credit Ceiling Validator} continuously evaluates $L_u(t-1) + C_{\text{invoice}}(t) \le \theta_u$ in real time: if a staged order breaches the customer's credit ceiling $\theta_u$, standard submission is visually locked in favor of an amber \textit{Request Admin Override} workflow, routing the order safely to the Draft Ledger with mandatory justification notes.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_pos_staging.png}
+        \caption{POS Order Staging Workspace with FIFO batch tagging and real-time Credit Ceiling ($\theta_u$) validation.}
+        \label{fig:ui_pos_staging}
+    \end{figure}
+
+    \item \textbf{2. Draft Ledger Review \& Immutable Main Ledger Console:} Pending counter transactions and credit-override requests queue inside the \textbf{Draft Ledger} interface, where Administrators inspect line-item margins, adjust quantities if necessary, or execute one-click sovereign commits. Once committed—either manually via Source A or automatically upon Proof-of-Delivery confirmation via Source B—entries appear in the \textbf{Main Ledger} (\texttt{SC-xxxx}). To enforce accounting immutability, Main Ledger rows carry padlock indicators and disallow destructive edits or deletions; clicking any entry opens a right-hand \textit{Audit Trail Timeline}, and historical corrections can only be appended via a dedicated \textit{Compensating Adjustment Modal} that links reversal entries to the original transaction ID.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_dual_ledger.png}
+        \caption{Append-Only Main Ledger Console displaying Source A/B provenance tags and the Audit Trail Inspector.}
+        \label{fig:ui_dual_ledger}
+    \end{figure}
+
+    \item \textbf{3. FIFO Lot Inventory \& Tiered Pricing Simulator:} Organized into four sub-views (\textit{FIFO Lot Balances}, \textit{Consignment Intake}, \textit{Product Catalog}, and \textit{Pricing Simulator}), this interface provides granular visibility into feed warehouse operations. Each batch lot displays remaining bag quantities, storage location, manufacturing/expiry dates, and color-coded shelf-life countdown badges to prevent spoilage. An interactive \textit{Tiered Pricing Simulator} enables staff to preview net invoice pricing $P_{\text{net}}$ across customer loyalty tiers and bulk bag thresholds prior to quoting.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_fifo_inventory.png}
+        \caption{FIFO Lot Tracking Table with expiry countdown alerts and interactive Tiered Pricing Simulator.}
+        \label{fig:ui_fifo_inventory}
+    \end{figure}
+
+    \item \textbf{4. Customer Debt Aging Matrix \& Farm P\&L Analytics:} Financial oversight consolidates into a dual-tab executive dashboard. The first tab renders a four-bucket \textbf{Debt Aging Matrix} categorizing rolling customer liabilities $L_u(t)$ into $0\text{--}30$, $31\text{--}60$, $61\text{--}90$, and $>90$ days past due, complete with visual credit-utilization progress bars and a partial/full \textit{Debt Settlement Modal}. The second tab aggregates revenue, COGS, feed consumption, and allocated farm labor into unified Profit-and-Loss (P\&L) statements per production zone.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_debt_aging.png}
+        \caption{Four-Bucket Customer Debt Aging Matrix ($0\text{--}30\text{d}$ to $>90\text{d}$) and Farm P\&L Financial Dashboard.}
+        \label{fig:ui_debt_aging}
+    \end{figure}
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+% 5.11.3 Farm Operations and Zootechnical Monitoring Interfaces
+% -----------------------------------------------------------------------------
+\subsection{Farm Operations and Zootechnical Monitoring Interfaces}
+\label{subsec:ui_farm_ops}
+
+The livestock management interfaces bridge spatial barn supervision on desktop monitors with rapid, single-handed barn-side data entry on mobile devices.
+
+\begin{itemize}
+    \item \textbf{1. Interactive Drag-and-Drop Barn Visualizer:} Replacing static spreadsheet pen lists, the Barn Visualizer maps the physical farm topology across three color-coded biosecurity zones: \textit{Zone A (Fattening)}, \textit{Zone B (Breeding \& Nursery)}, and \textit{Zone C (Isolation \& Quarantine)}. Each pen card renders real-time occupancy against maximum capacity, pig batch identifiers, environmental telemetry badges (ambient temperature, relative humidity, and ventilation fan status), and health state indicators. Activating \textbf{Builder Mode} allows farm managers to reallocate swine herds or restructure pen layouts via intuitive drag-and-drop interactions while enforcing pen capacity and quarantine isolation rules.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_barn_visualizer.png}
+        \caption{Interactive Barn Visualizer across Biosecurity Zones A, B, and C with Drag-and-Drop Builder Mode.}
+        \label{fig:ui_barn_visualizer}
+    \end{figure}
+
+    \item \textbf{2. Zootechnical Bio-Metrics, Worker Mobile View, and Quarantine Console:} Complementing the spatial map, the Farm Operations suite tracks batch lifecycles from piglet intake through projected 120-day harvest windows, computing live zootechnical KPI cards for Feed Conversion Ratio ($\text{FCR}$), Average Daily Gain ($\text{ADG}$), and cumulative Mortality Rate $M_r(T)$. For barn-floor personnel, a dedicated \textbf{Farm Worker Mobile UI} streamlines daily routines into two high-contrast, thumb-friendly forms: \textit{Daily Feed Bag Logging} (automatically deducting assigned barn sub-stock) and \textit{Clinical Symptom \& Mortality Reporting}. Submitting an abnormal clinical report immediately triggers a high-priority banner in the Administrator's \textit{Quarantine Resolution Console} to authorize herd transfers into Zone C.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_farm_ops_mobile.png}
+        \caption{Swine Lifecycle Bio-Metrics (FCR, ADG, $M_r(T)$) alongside the embedded Farm Worker Mobile Logging UI.}
+        \label{fig:ui_farm_ops_mobile}
+    \end{figure}
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+% 5.11.4 Logistics Dispatch and Independent Shipper Mobile Interfaces
+% -----------------------------------------------------------------------------
+\subsection{Logistics Dispatch and Independent Shipper Mobile Interfaces}
+\label{subsec:ui_logistics_shipper}
+
+Because rural feed deliveries frequently involve multi-stop truck routes and occasional bag rejections at the farm gate, the logistics UI couples a desktop dispatch planner with a dedicated mobile Proof-of-Delivery (PoD) application that drives **Source B** ledger automation.
+
+\begin{itemize}
+    \item \textbf{1. Multi-Stop Trip Consolidation \& Shipper Assignment:} On the desktop dispatch screen, coordinators select pending delivery orders along shared rural corridors to assemble a consolidated truckload manifest (\texttt{CH-xxxx}). The interface calculates cumulative bag counts and payload weight in kilograms against vehicle tonnage limits, sequences stop orders, and assigns an Independent Shipper with a configurable per-trip compensation rate before pushing the live manifest to the driver's mobile device.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_logistics_dispatch.png}
+        \caption{Multi-Stop Trip Consolidation Manifest and Independent Shipper Rate Assignment Interface.}
+        \label{fig:ui_logistics_dispatch}
+    \end{figure}
+
+    \item \textbf{2. Shipper Mobile PoD App \& Discrepancy Reconciliation:} Framed for outdoor smartphone use, the \textbf{Pigit Shipper App} presents drivers with an ordered stop checklist, one-tap customer calling, GPS navigation status, and camera upload controls for signed delivery receipts (PoD). When a full delivery is confirmed with a PoD photo, the backend automatically commits a Source B entry into the Main Ledger. Conversely, if a customer accepts fewer bags than ordered (e.g., due to torn packaging during transit), the driver logs the actual delivered quantity and reason; this routes the stop into the Administrator's \textbf{Delivery Discrepancy Resolution} tab to reconcile returned stock and commit an exact adjusted receivable.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_shipper_pod.png}
+        \caption{Independent Shipper Mobile PoD Interface and Delivery Quantity Discrepancy Reconciliation View.}
+        \label{fig:ui_shipper_pod}
+    \end{figure}
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+% 5.11.5 Human Resources and Dynamic Payroll Interfaces
+% -----------------------------------------------------------------------------
+\subsection{Human Resources and Dynamic Payroll Interfaces}
+\label{subsec:ui_hr_payroll}
+
+The HR and Payroll module unifies heterogeneous rural compensation structures—spanning daily-rate barn workers, hourly warehouse staff, and per-trip independent drivers—into an auditable monthly settlement workflow.
+
+\begin{itemize}
+    \item \textbf{1. Shift Attendance Tracking \& Dynamic Payslip Inspector:} Staff record morning/afternoon shift check-ins and overtime hours via a streamlined attendance form, while Administrators review anomaly flags (such as missing half-day check-outs or excessive overtime during quarantine interventions). In the \textbf{Dynamic Payroll} view, a master--detail table computes earnings across both \texttt{FIXED\_DAILY} and \texttt{HOURLY} salary configurations with $1.5\times$ overtime multipliers and manual bonus/deduction notes. Finalizing a payslip locks the monthly record and proportionally allocates multi-barn worker wages across assigned farm zones for accurate P\&L costing, while a dedicated \textit{Shipper Trip Earnings} tab tracks per-trip payout statuses.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_hr_payroll.png}
+        \caption{Dynamic Monthly Payroll Table, Payslip Breakdown Inspector, and Multi-Farm Labor Cost Allocation.}
+        \label{fig:ui_hr_payroll}
+    \end{figure}
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+% 5.11.6 Self-Service Customer Portal and Personalization Settings
+% -----------------------------------------------------------------------------
+\subsection{Self-Service Customer Portal and Account Settings Interfaces}
+\label{subsec:ui_customer_portal}
+
+To foster financial trust with partner farms and eliminate disputes over hand-written debt notebooks, Pigit provides customers with a transparent self-service portal alongside personal account customization tools.
+
+\begin{itemize}
+    \item \textbf{1. Self-Service Customer Portal (Order Tracking, PoD Invoices \& Debt Statement):} Upon logging in, partner farmers are greeted by a gradient summary banner displaying their live rolling debt $L_u(t)$, assigned credit ceiling $\theta_u$, and remaining purchasing power. Sub-navigation tabs allow customers to: (i) track in-transit feed trucks along a 4-stage delivery timeline with driver vehicle plates and ETA; (ii) inspect historical invoices alongside high-resolution PoD delivery photos and Admin-resolved quantity discrepancy notes; and (iii) audit their personal debt statement and repayment receipts in strict read-only mode.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.95\textwidth]{images/ui/fig_ui_customer_portal.png}
+        \caption{Self-Service Customer Portal displaying live Truck Delivery Timeline, Credit Summary, and PoD Verification.}
+        \label{fig:ui_customer_portal}
+    \end{figure}
+
+    \item \textbf{2. Profile Personalization, Security \& Bilingual Preferences:} Accessible across roles via the Settings view (\texttt{/admin/settings}), users can upload custom profile avatars or select brand color presets, update contact metadata, rotate passwords with real-time strength validation, copy their system Account ID, and persist interface language preferences between Vietnamese and English.
+\end{itemize}

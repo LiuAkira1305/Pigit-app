@@ -1,11 +1,108 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Baloo+2:wght@400..800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  background-color: #F7FAF8;
-  color: #1F2937;
+:root {
+  --color-primary: #0B4E3A;
+  --color-primary-dark: #073829;
+  --color-leaf: #22C55E;
+  --color-leaf-dark: #16A34A;
+  --color-meadow: #F4FAF6;
+  --color-surface: #FFFFFF;
+  --color-border: #DFEDE4;
+  --color-coral: #F472B6;
+  --color-amber: #F59E0B;
+}
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--color-meadow);
+    color: #1E293B;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #22C55E;
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Tactile Duolingo-inspired buttons & friendly cards */
+  .btn-duo {
+    @apply inline-flex items-center justify-center gap-2 font-bold rounded-2xl transition-all duration-150 select-none cursor-pointer active:translate-y-[2px];
+    box-shadow: 0 3px 0 0 #073829;
+  }
+  .btn-duo:active {
+    box-shadow: 0 1px 0 0 #073829;
+  }
+
+  .btn-duo-leaf {
+    @apply inline-flex items-center justify-center gap-2 font-bold rounded-2xl bg-[#22C55E] hover:bg-[#16A34A] text-white transition-all duration-150 select-none cursor-pointer active:translate-y-[2px];
+    box-shadow: 0 3px 0 0 #15803D;
+  }
+  .btn-duo-leaf:active {
+    box-shadow: 0 1px 0 0 #15803D;
+  }
+
+  .btn-duo-soft {
+    @apply inline-flex items-center justify-center gap-2 font-bold rounded-2xl bg-white hover:bg-[#F2F9F5] text-[#0B4E3A] border-2 border-[#D6E8DD] transition-all duration-150 select-none cursor-pointer active:translate-y-[2px];
+    box-shadow: 0 3px 0 0 #D6E8DD;
+  }
+  .btn-duo-soft:active {
+    box-shadow: 0 1px 0 0 #D6E8DD;
+  }
+
+  .card-friendly {
+    @apply bg-white rounded-3xl border-2 border-[#E4EFE8] transition-all duration-200;
+    box-shadow: 0 4px 14px -4px rgba(11, 78, 58, 0.06);
+  }
+
+  .heading-friendly {
+    font-family: 'Baloo 2', 'Plus Jakarta Sans', sans-serif;
+  }
+}
+
+@keyframes gentle-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes gentle-pop {
+  0% {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-float {
+  animation: gentle-float 3.2s ease-in-out infinite;
+}
+
+.animate-pop {
+  animation: gentle-pop 0.2s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-pop,
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce {
+    animation: none !important;
+    transition: none !important;
+  }
 }
