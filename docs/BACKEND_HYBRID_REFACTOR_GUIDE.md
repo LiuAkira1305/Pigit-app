@@ -125,10 +125,10 @@ cd backend
 
 ## 4. Lộ trình & Checklist theo từng Module
 
-- [ ] **`identity`**: Đưa `JdbcTemplate` ra khỏi `AuthService`, `UserAdminService`, `IdentityApiImpl` sang `infrastructure/` (có thể dùng JPA cho `User`/`Role`); thêm DTO + Swagger cho `AuthController`, `UserController`.
+- [x] **`identity`**: Đưa `JdbcTemplate` ra khỏi `AuthService`, `UserAdminService`, `IdentityApiImpl` sang `infrastructure/` (có thể dùng JPA cho `User`/`Role`); thêm DTO + Swagger cho `AuthController`, `UserController`.
 - [x] **`customer`**: Đã tách `CustomerRepository`; cần bổ sung DTO + Swagger cho `CustomerController`, `PortalController`, chuyển CRUD khách hàng sang JPA và giữ MySQL View (`v_customer_balances`, `v_customer_purchases`) ở `JdbcTemplate` (kèm xử lý N+1 ở `listActiveWithBalances`).
 - [x] **`notification`**: Đã đưa `JdbcTemplate` ra khỏi `NotificationInboxService`, `NotificationApiImpl` sang `infrastructure/` (`NotificationJpaRepository` cho bảng `notifications` và `NotificationRepository` cho insert theo role `ADMIN`); đã thêm DTO (`NotificationItemResponse`, `NotificationActionResponse`) + Swagger cho `NotificationController`.
-- [ ] **`farm`**: Thêm DTO + Swagger cho `FarmController`; cân nhắc JPA cho CRUD chuồng/trại trong `FarmRepository`.
+- [x] **`farm`**: Đã chuẩn hóa Hybrid (`Pen`, `PigBatchAllocation`, `PigHealthReport`, `PigDeath`, `PigSale`, `FeedUsage` dùng JPA; các truy vấn tổng hợp/views `v_pig_allocation_stats`, `v_allocation_costs` dùng `JdbcTemplate` map sang DTO trong `FarmRepository`); đã thêm Request/Response DTO (`web/dto/request/*Request`, `web/dto/response/*Response`) + Swagger cho `FarmController`.
 - [ ] **`hr`**: Thêm DTO + Swagger cho `HrController`; tách query `trips` ở dòng `TODO(shipping)` trong `HrRepository` sang `ShippingApi` khi hoàn thiện read-model.
 - [ ] **`warehouse`**: Đưa `JdbcTemplate` ra khỏi `CreateProductService`, `StockIntakeService`, `WarehouseOverviewService` về `InventoryRepository`; thêm DTO + Swagger cho `WarehouseController`.
 - [ ] **`sales`**: Đưa `JdbcTemplate` ra khỏi `CreateOrderHandler` về `OrderRepository`; giữ `SalesApi` / `OrderSnapshot`.

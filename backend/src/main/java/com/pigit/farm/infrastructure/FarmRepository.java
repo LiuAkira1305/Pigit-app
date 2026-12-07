@@ -1,11 +1,21 @@
 package com.pigit.farm.infrastructure;
 
+import com.pigit.farm.web.dto.response.FarmAllocationResponse;
+import com.pigit.farm.web.dto.response.FarmFeedLogResponse;
+import com.pigit.farm.web.dto.response.FarmHealthReportResponse;
+import com.pigit.farm.web.dto.response.FarmItemResponse;
+import com.pigit.farm.web.dto.response.FarmPenResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 
 @Repository
 public class FarmRepository {
@@ -16,21 +26,24 @@ public class FarmRepository {
         this.jdbc = jdbc;
     }
 
-    public List<Map<String, Object>> listFarmsForStaff(Long userId) {
-        return jdbc.queryForList("""
+    public List<FarmItemResponse> listFarmsForStaff(Long userId) {
+        return jdbc.query("""
                 SELECT f.farm_id, f.farm_name, f.address
                 FROM farms f JOIN employee_farms ef ON ef.farm_id = f.farm_id
                 WHERE ef.user_id = ? AND f.is_active = TRUE
                 ORDER BY f.farm_id
-                """, userId);
+                """, (rs, rowNum) -> mapFarmItem(rs), userId);
     }
 
-    public List<Map<String, Object>> listAllActiveFarms() {
-        return jdbc.queryForList("SELECT farm_id, farm_name, address FROM farms WHERE is_active = TRUE ORDER BY farm_id");
+    public List<FarmItemResponse> listAllActiveFarms() {
+        return jdbc.query(
+                "SELECT farm_id, farm_name, address FROM farms WHERE is_active = TRUE ORDER BY farm_id",
+                (rs, rowNum) -> mapFarmItem(rs)
+        );
     }
 
-    public List<Map<String, Object>> listPensForStaff(Long userId) {
-        return jdbc.queryForList("""
+    public List<FarmPenResponse> listPensForStaff(Long userId) {
+        return jdbc.query("""
                 SELECT p.pen_id, p.farm_id, p.pen_name, f.farm_name,
                        a.allocation_id, a.initial_qty, a.current_qty, a.allocated_date, a.status,
                        ib.batch_code, ib.source, ib.expected_export_date,
@@ -42,11 +55,11 @@ public class FarmRepository {
                 LEFT JOIN pig_import_batches ib ON ib.import_batch_id = a.import_batch_id
                 WHERE p.is_active = TRUE
                 ORDER BY p.pen_id
-                """, userId);
+                """, (rs, rowNum) -> mapPen(rs), userId);
     }
 
-    public List<Map<String, Object>> listAllPens() {
-        return jdbc.queryForList("""
+    public List<FarmPenResponse> listAllPens() {
+        return jdbc.query("""
                 SELECT p.pen_id, p.farm_id, p.pen_name, f.farm_name,
                        a.allocation_id, a.initial_qty, a.current_qty, a.allocated_date, a.status,
                        ib.batch_code, ib.source, ib.expected_export_date,
@@ -57,11 +70,11 @@ public class FarmRepository {
                 LEFT JOIN pig_import_batches ib ON ib.import_batch_id = a.import_batch_id
                 WHERE p.is_active = TRUE
                 ORDER BY p.pen_id
-                """);
+                """, (rs, rowNum) -> mapPen(rs));
     }
 
-    public List<Map<String, Object>> listAllocationsForStaff(Long userId) {
-        return jdbc.queryForList("""
+    public List<FarmAllocationResponse> listAllocationsForStaff(Long userId) {
+        return jdbc.query("""
                 SELECT a.allocation_id, a.import_batch_id, a.pen_id, a.allocated_date,
                        a.initial_qty, a.current_qty, a.status,
                        p.pen_name, f.farm_id, f.farm_name,
@@ -78,11 +91,11 @@ public class FarmRepository {
                 LEFT JOIN v_pig_allocation_stats st ON st.allocation_id = a.allocation_id
                 LEFT JOIN v_allocation_costs vc ON vc.allocation_id = a.allocation_id
                 ORDER BY a.allocation_id ASC
-                """, userId);
+                """, (rs, rowNum) -> mapAllocation(rs), userId);
     }
 
-    public List<Map<String, Object>> listAllAllocations() {
-        return jdbc.queryForList("""
+    public List<FarmAllocationResponse> listAllAllocations() {
+        return jdbc.query("""
                 SELECT a.allocation_id, a.import_batch_id, a.pen_id, a.allocated_date,
                        a.initial_qty, a.current_qty, a.status,
                        p.pen_name, f.farm_id, f.farm_name,
@@ -98,11 +111,11 @@ public class FarmRepository {
                 LEFT JOIN v_pig_allocation_stats st ON st.allocation_id = a.allocation_id
                 LEFT JOIN v_allocation_costs vc ON vc.allocation_id = a.allocation_id
                 ORDER BY a.allocation_id ASC
-                """);
+                """, (rs, rowNum) -> mapAllocation(rs));
     }
 
-    public List<Map<String, Object>> listHealthReportsForStaff(Long userId) {
-        return jdbc.queryForList("""
+    public List<FarmHealthReportResponse> listHealthReportsForStaff(Long userId) {
+        return jdbc.query("""
                 SELECT h.health_id, h.allocation_id, h.report_date, h.sick_qty, h.symptoms,
                        h.status, h.treatment_note, h.treatment_cost, h.resolved_at,
                        p.pen_name, f.farm_name,
@@ -115,11 +128,11 @@ public class FarmRepository {
                 JOIN users u1 ON u1.user_id = h.reported_by
                 LEFT JOIN users u2 ON u2.user_id = h.resolved_by
                 ORDER BY FIELD(h.status, 'NEEDS_RESOLUTION', 'RESOLVED'), h.health_id DESC
-                """, userId);
+                """, (rs, rowNum) -> mapHealthReport(rs), userId);
     }
 
-    public List<Map<String, Object>> listAllHealthReports() {
-        return jdbc.queryForList("""
+    public List<FarmHealthReportResponse> listAllHealthReports() {
+        return jdbc.query("""
                 SELECT h.health_id, h.allocation_id, h.report_date, h.sick_qty, h.symptoms,
                        h.status, h.treatment_note, h.treatment_cost, h.resolved_at,
                        p.pen_name, f.farm_name,
@@ -131,11 +144,11 @@ public class FarmRepository {
                 JOIN users u1 ON u1.user_id = h.reported_by
                 LEFT JOIN users u2 ON u2.user_id = h.resolved_by
                 ORDER BY FIELD(h.status, 'NEEDS_RESOLUTION', 'RESOLVED'), h.health_id DESC
-                """);
+                """, (rs, rowNum) -> mapHealthReport(rs));
     }
 
-    public List<Map<String, Object>> recentFeedLogs() {
-        return jdbc.queryForList("""
+    public List<FarmFeedLogResponse> recentFeedLogs() {
+        return jdbc.query("""
                 SELECT fu.usage_id, fu.usage_date, fu.quantity, fu.unit, fu.unit_cost,
                        p.pen_name, f.farm_name,
                        COALESCE(pr.product_name, fu.feed_name) AS feed_label,
@@ -147,110 +160,26 @@ public class FarmRepository {
                 JOIN users u ON u.user_id = fu.recorded_by
                 ORDER BY fu.usage_id DESC
                 LIMIT 15
-                """);
+                """, (rs, rowNum) -> mapFeedLog(rs));
     }
 
-    public Long insertPen(Long farmId, String penName) {
-        jdbc.update("INSERT INTO pens (farm_id, pen_name) VALUES (?, ?)", farmId, penName);
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-    }
-
-    public Map<String, Object> findAllocationFarmPen(Long allocationId) {
-        return jdbc.queryForMap("""
-                SELECT a.pen_id, p.farm_id
-                FROM pig_batch_allocations a JOIN pens p ON p.pen_id = a.pen_id
+    public Optional<AllocationContext> findAllocationContext(Long allocationId) {
+        List<AllocationContext> rows = jdbc.query("""
+                SELECT a.pen_id, a.current_qty, p.farm_id, p.pen_name
+                FROM pig_batch_allocations a
+                JOIN pens p ON p.pen_id = a.pen_id
                 WHERE a.allocation_id = ?
-                """, allocationId);
+                """, (rs, rowNum) -> new AllocationContext(
+                rs.getLong("farm_id"),
+                rs.getLong("pen_id"),
+                rs.getString("pen_name"),
+                rs.getInt("current_qty")
+        ), allocationId);
+        return rows.stream().findFirst();
     }
 
     public Long findProductImportPrice(Long productId) {
         return jdbc.queryForObject("SELECT import_price FROM products WHERE product_id = ?", Long.class, productId);
-    }
-
-    public Long insertFeedUsage(
-            Long farmId,
-            Long penId,
-            Long allocationId,
-            Long productId,
-            int bags,
-            long unitCost,
-            LocalDate usageDate,
-            Long recordedBy
-    ) {
-        jdbc.update("""
-                INSERT INTO feed_usages (farm_id, pen_id, allocation_id, source, product_id, quantity, unit, unit_cost, usage_date, recorded_by)
-                VALUES (?, ?, ?, 'WAREHOUSE', ?, ?, 'bao', ?, ?, ?)
-                """, farmId, penId, allocationId, productId, bags, unitCost, usageDate, recordedBy);
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-    }
-
-    public Map<String, Object> findAllocationHealthContext(Long allocationId) {
-        return jdbc.queryForMap("""
-                SELECT a.current_qty, p.farm_id, p.pen_name
-                FROM pig_batch_allocations a JOIN pens p ON p.pen_id = a.pen_id
-                WHERE a.allocation_id = ?
-                """, allocationId);
-    }
-
-    public Long insertHealthReport(Long allocationId, int sickQty, String symptoms, Long reportedBy) {
-        jdbc.update("""
-                INSERT INTO pig_health_reports (allocation_id, report_date, sick_qty, symptoms, status, reported_by)
-                VALUES (?, ?, ?, ?, 'NEEDS_RESOLUTION', ?)
-                """, allocationId, LocalDate.now(), sickQty, symptoms, reportedBy);
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-    }
-
-    public void insertPigDeath(Long allocationId, int deadQty, String reason, Long reportedBy) {
-        jdbc.update("""
-                INSERT INTO pig_deaths (allocation_id, dead_qty, reason, report_date, reported_by)
-                VALUES (?, ?, ?, ?, ?)
-                """, allocationId, deadQty, reason, LocalDate.now(), reportedBy);
-        jdbc.update(
-                "UPDATE pig_batch_allocations SET current_qty = current_qty - ? WHERE allocation_id = ?",
-                deadQty, allocationId
-        );
-    }
-
-    public void resolveHealthReport(Long healthId, String note, long cost, Long resolvedBy) {
-        jdbc.update("""
-                UPDATE pig_health_reports
-                SET status = 'RESOLVED', treatment_note = ?, treatment_cost = ?, resolved_by = ?, resolved_at = UTC_TIMESTAMP()
-                WHERE health_id = ?
-                """, note, cost, resolvedBy, healthId);
-    }
-
-    public Integer findAllocationCurrentQty(Long allocationId) {
-        return jdbc.queryForObject(
-                "SELECT current_qty FROM pig_batch_allocations WHERE allocation_id = ?",
-                Integer.class,
-                allocationId
-        );
-    }
-
-    public Long insertPigSale(
-            Long allocationId,
-            int soldQty,
-            double totalWeightKg,
-            long revenue,
-            String buyer,
-            Long recordedBy
-    ) {
-        jdbc.update("""
-                INSERT INTO pig_sales (allocation_id, sale_date, qty, total_weight_kg, total_revenue, buyer, recorded_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, allocationId, LocalDate.now(), soldQty, totalWeightKg, revenue, buyer, recordedBy);
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-    }
-
-    public void updateAllocationAfterSale(Long allocationId, int remaining) {
-        if (remaining == 0) {
-            jdbc.update("""
-                    UPDATE pig_batch_allocations SET current_qty = 0, status = 'CLOSED', actual_export_date = ?
-                    WHERE allocation_id = ?
-                    """, LocalDate.now(), allocationId);
-        } else {
-            jdbc.update("UPDATE pig_batch_allocations SET current_qty = ? WHERE allocation_id = ?", remaining, allocationId);
-        }
     }
 
     public boolean isStaffAssignedToFarm(Long userId, Long farmId) {
@@ -261,5 +190,113 @@ public class FarmRepository {
                 farmId
         );
         return assigned != null && assigned > 0;
+    }
+
+    private FarmItemResponse mapFarmItem(ResultSet rs) throws SQLException {
+        return new FarmItemResponse(
+                rs.getLong("farm_id"),
+                rs.getString("farm_name"),
+                rs.getString("address")
+        );
+    }
+
+    private FarmPenResponse mapPen(ResultSet rs) throws SQLException {
+        return new FarmPenResponse(
+                rs.getLong("pen_id"),
+                rs.getLong("farm_id"),
+                rs.getString("pen_name"),
+                rs.getString("farm_name"),
+                getNullableLong(rs, "allocation_id"),
+                getNullableInt(rs, "initial_qty"),
+                getNullableInt(rs, "current_qty"),
+                getLocalDate(rs, "allocated_date"),
+                rs.getString("status"),
+                rs.getString("batch_code"),
+                rs.getString("source"),
+                getLocalDate(rs, "expected_export_date"),
+                rs.getLong("active_alerts")
+        );
+    }
+
+    private FarmAllocationResponse mapAllocation(ResultSet rs) throws SQLException {
+        return new FarmAllocationResponse(
+                rs.getLong("allocation_id"),
+                rs.getLong("import_batch_id"),
+                rs.getLong("pen_id"),
+                getLocalDate(rs, "allocated_date"),
+                rs.getInt("initial_qty"),
+                rs.getInt("current_qty"),
+                rs.getString("status"),
+                rs.getString("pen_name"),
+                rs.getLong("farm_id"),
+                rs.getString("farm_name"),
+                rs.getString("batch_code"),
+                getLocalDate(rs, "import_date"),
+                getLocalDate(rs, "expected_export_date"),
+                rs.getString("source"),
+                getNullableInt(rs, "days_raised"),
+                getNullableInt(rs, "dead_qty"),
+                getNullableInt(rs, "sold_qty"),
+                rs.getBigDecimal("revenue"),
+                rs.getBigDecimal("seed_cost"),
+                rs.getBigDecimal("feed_cost"),
+                rs.getBigDecimal("medicine_cost"),
+                rs.getBigDecimal("total_feed_bags")
+        );
+    }
+
+    private FarmHealthReportResponse mapHealthReport(ResultSet rs) throws SQLException {
+        return new FarmHealthReportResponse(
+                rs.getLong("health_id"),
+                rs.getLong("allocation_id"),
+                getLocalDate(rs, "report_date"),
+                rs.getInt("sick_qty"),
+                rs.getString("symptoms"),
+                rs.getString("status"),
+                rs.getString("treatment_note"),
+                rs.getLong("treatment_cost"),
+                getLocalDateTime(rs, "resolved_at"),
+                rs.getString("pen_name"),
+                rs.getString("farm_name"),
+                rs.getString("reported_by_name"),
+                rs.getString("resolved_by_name")
+        );
+    }
+
+    private FarmFeedLogResponse mapFeedLog(ResultSet rs) throws SQLException {
+        return new FarmFeedLogResponse(
+                rs.getLong("usage_id"),
+                getLocalDate(rs, "usage_date"),
+                rs.getInt("quantity"),
+                rs.getString("unit"),
+                rs.getLong("unit_cost"),
+                rs.getString("pen_name"),
+                rs.getString("farm_name"),
+                rs.getString("feed_label"),
+                rs.getString("recorded_by_name")
+        );
+    }
+
+    private Long getNullableLong(ResultSet rs, String column) throws SQLException {
+        long val = rs.getLong(column);
+        return rs.wasNull() ? null : val;
+    }
+
+    private Integer getNullableInt(ResultSet rs, String column) throws SQLException {
+        int val = rs.getInt(column);
+        return rs.wasNull() ? null : val;
+    }
+
+    private LocalDate getLocalDate(ResultSet rs, String column) throws SQLException {
+        Date date = rs.getDate(column);
+        return date != null ? date.toLocalDate() : null;
+    }
+
+    private LocalDateTime getLocalDateTime(ResultSet rs, String column) throws SQLException {
+        Timestamp ts = rs.getTimestamp(column);
+        return ts != null ? ts.toLocalDateTime() : null;
+    }
+
+    public record AllocationContext(Long farmId, Long penId, String penName, int currentQty) {
     }
 }

@@ -1,16 +1,35 @@
 package com.pigit.farm.web;
 
 import com.pigit.farm.application.FarmService;
+import com.pigit.farm.web.dto.request.CreatePenRequest;
+import com.pigit.farm.web.dto.request.HarvestRequest;
+import com.pigit.farm.web.dto.request.LogFeedRequest;
+import com.pigit.farm.web.dto.request.ReportHealthRequest;
+import com.pigit.farm.web.dto.request.ResolveHealthRequest;
+import com.pigit.farm.web.dto.response.CreatePenResponse;
+import com.pigit.farm.web.dto.response.FarmOverviewResponse;
+import com.pigit.farm.web.dto.response.HarvestResponse;
+import com.pigit.farm.web.dto.response.LogFeedResponse;
+import com.pigit.farm.web.dto.response.ReportHealthResponse;
+import com.pigit.farm.web.dto.response.ResolveHealthResponse;
 import com.pigit.identity.UserPrincipal;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.Map;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/farm")
+@Tag(name = "Farm", description = "Quản lý trang trại, ô chuồng, cho ăn, sức khỏe và xuất chuồng đàn heo")
 public class FarmController {
 
     private final FarmService farmService;
@@ -21,76 +40,82 @@ public class FarmController {
 
     @GetMapping("/overview")
     @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','FARM_STAFF')")
-    public Map<String, Object> overview(@AuthenticationPrincipal UserPrincipal principal) {
+    @Operation(
+            summary = "Lấy tổng quan trang trại",
+            description = "Trả về danh sách trang trại, ô chuồng, đàn phân bổ, báo cáo sức khỏe và 15 nhật ký cho ăn gần nhất theo phân quyền người dùng."
+    )
+    public FarmOverviewResponse overview(@AuthenticationPrincipal UserPrincipal principal) {
         return farmService.overview(principal);
     }
 
     @PostMapping("/pens")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> createPen(
+    @Operation(
+            summary = "Thêm mới ô chuồng",
+            description = "Tạo ô chuồng mới thuộc trang trại chỉ định và ghi nhật ký kiểm toán."
+    )
+    public CreatePenResponse createPen(
             @AuthenticationPrincipal UserPrincipal admin,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody CreatePenRequest body,
             HttpServletRequest request
     ) {
-        Long farmId = ((Number) body.get("farmId")).longValue();
-        String penName = String.valueOf(body.getOrDefault("penName", "")).trim();
-        return farmService.createPen(admin.userId(), farmId, penName, request.getRemoteAddr());
+        return farmService.createPen(admin.userId(), body, request.getRemoteAddr());
     }
 
     @PostMapping("/feed-logs")
     @PreAuthorize("hasAnyRole('ADMIN','FARM_STAFF')")
-    public Map<String, Object> logFeed(
+    @Operation(
+            summary = "Ghi nhận cữ cho ăn",
+            description = "Lưu nhật ký cho ăn theo đàn phân bổ và tự động trừ tồn kho cám tại trại."
+    )
+    public LogFeedResponse logFeed(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody LogFeedRequest body,
             HttpServletRequest request
     ) {
-        Long allocationId = ((Number) body.get("allocationId")).longValue();
-        Long productId = ((Number) body.get("productId")).longValue();
-        int bags = ((Number) body.get("bags")).intValue();
-        return farmService.logFeed(principal, allocationId, productId, bags, request.getRemoteAddr());
+        return farmService.logFeed(principal, body, request.getRemoteAddr());
     }
 
     @PostMapping("/health-reports")
     @PreAuthorize("hasAnyRole('ADMIN','FARM_STAFF')")
-    public Map<String, Object> reportHealth(
+    @Operation(
+            summary = "Báo cáo sức khỏe đàn heo",
+            description = "Ghi nhận số heo bệnh (gửi thông báo cho Admin) và/hoặc số heo hao hụt, cập nhật số lượng hiện tại của đàn."
+    )
+    public ReportHealthResponse reportHealth(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody ReportHealthRequest body,
             HttpServletRequest request
     ) {
-        Long allocationId = ((Number) body.get("allocationId")).longValue();
-        int sickQty = body.get("sickQty") != null ? ((Number) body.get("sickQty")).intValue() : 0;
-        int deadQty = body.get("deadQty") != null ? ((Number) body.get("deadQty")).intValue() : 0;
-        String symptoms = String.valueOf(body.getOrDefault("symptoms", "")).trim();
-        return farmService.reportHealth(principal, allocationId, sickQty, deadQty, symptoms, request.getRemoteAddr());
+        return farmService.reportHealth(principal, body, request.getRemoteAddr());
     }
 
     @PostMapping("/health-reports/{id}/resolve")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> resolveHealth(
+    @Operation(
+            summary = "Xử lý cảnh báo sức khỏe",
+            description = "Admin cập nhật phác đồ điều trị và chi phí thuốc cho báo cáo sức khỏe đàn heo."
+    )
+    public ResolveHealthResponse resolveHealth(
             @AuthenticationPrincipal UserPrincipal admin,
-            @PathVariable Long id,
-            @RequestBody Map<String, Object> body,
+            @Parameter(description = "ID báo cáo sức khỏe", example = "1") @PathVariable Long id,
+            @Valid @RequestBody ResolveHealthRequest body,
             HttpServletRequest request
     ) {
-        String note = String.valueOf(body.getOrDefault("treatmentNote", "")).trim();
-        long cost = body.get("treatmentCost") != null ? ((Number) body.get("treatmentCost")).longValue() : 0L;
-        return farmService.resolveHealth(admin.userId(), id, note, cost, request.getRemoteAddr());
+        return farmService.resolveHealth(admin.userId(), id, body, request.getRemoteAddr());
     }
 
     @PostMapping("/harvest")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> harvest(
+    @Operation(
+            summary = "Chốt xuất chuồng bán heo",
+            description = "Ghi nhận sản lượng, doanh thu bán heo và cập nhật số lượng còn lại (đóng đàn nếu xuất hết)."
+    )
+    public HarvestResponse harvest(
             @AuthenticationPrincipal UserPrincipal admin,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody HarvestRequest body,
             HttpServletRequest request
     ) {
-        Long allocationId = ((Number) body.get("allocationId")).longValue();
-        int soldQty = ((Number) body.get("soldQty")).intValue();
-        double totalWeightKg = ((Number) body.get("totalWeightKg")).doubleValue();
-        long pricePerKg = ((Number) body.get("pricePerKg")).longValue();
-        String buyer = String.valueOf(body.getOrDefault("buyer", "Thương lái")).trim();
-        return farmService.harvest(
-                admin.userId(), allocationId, soldQty, totalWeightKg, pricePerKg, buyer, request.getRemoteAddr()
-        );
+        return farmService.harvest(admin.userId(), body, request.getRemoteAddr());
     }
 }
