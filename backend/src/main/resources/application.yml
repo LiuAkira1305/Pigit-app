@@ -5,9 +5,9 @@ spring:
   application:
     name: pigit-backend
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/farm_management?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8}
+    url: ${DB_URL:jdbc:mysql://localhost:3306/pigit?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8}
     username: ${DB_USER:root}
-    password: ${DB_PASSWORD:}
+    password: ${DB_PASSWORD:trungkien0812}
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
