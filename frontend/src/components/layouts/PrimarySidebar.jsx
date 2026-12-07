@@ -49,7 +49,7 @@ const PrimarySidebar = () => {
                 >
                     <div className="w-12 h-12 rounded-2xl bg-white/15 hover:bg-white/25 group-hover:scale-105 flex items-center justify-center transition-all border border-white/20 shadow-sm p-1.5">
                         <img
-                            src="/Pigit_image.png"
+                            src="/Pigit_text_white.png"
                             alt="Pigit"
                             className="w-full h-full object-contain drop-shadow-sm"
                         />
@@ -64,11 +64,10 @@ const PrimarySidebar = () => {
                             <Link
                                 key={item.name}
                                 to={item.path}
-                                className={`w-full py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all ${
-                                    isActive
+                                className={`w-full py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all ${isActive
                                         ? 'bg-[#22C55E] text-white shadow-[0_3px_0_0_#15803D] font-bold'
                                         : 'text-emerald-100/80 hover:text-white hover:bg-white/10 font-medium'
-                                }`}
+                                    }`}
                                 title={item.name}
                             >
                                 <Icon size={20} strokeWidth={isActive ? 2.4 : 1.9} />
@@ -82,11 +81,10 @@ const PrimarySidebar = () => {
             <div className="flex flex-col items-center gap-2 w-full px-2">
                 <Link
                     to="/admin/settings"
-                    className={`w-full py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all ${
-                        isSettingsPage
+                    className={`w-full py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all ${isSettingsPage
                             ? 'bg-[#22C55E] text-white shadow-[0_3px_0_0_#15803D] font-bold'
                             : 'text-emerald-100/80 hover:text-white hover:bg-white/10'
-                    }`}
+                        }`}
                     title="Cài đặt tài khoản"
                 >
                     <Settings size={19} strokeWidth={isSettingsPage ? 2.3 : 1.8} />

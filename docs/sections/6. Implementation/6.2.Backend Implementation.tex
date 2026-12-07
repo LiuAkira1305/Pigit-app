@@ -1,0 +1,68 @@
+\section{Backend Implementation}
+\label{sec:backend_implementation}
+
+The backend of the Pigit platform is implemented as a \textbf{Modular Monolith} using \textbf{Java 21}, \textbf{Spring Boot 3.3.4}, and \textbf{MySQL 8.0+}. Adopting a modular monolithic architecture rather than distributed microservices eliminates inter-service network latency and distributed two-phase commit complexity, allowing Pigit to enforce strict local ACID transactions across interconnected workflows such as warehouse stock deduction, delivery verification, and immutable Main Ledger committal.
+
+\subsection{Modular Decomposition and Request Pipeline}
+To maintain clean separation of concerns across Commerce, Farm Operations, Logistics, and Human Resources, incoming HTTP requests traverse a standardized processing pipeline:
+
+\begin{itemize}
+    \item \textbf{Security \& Authentication Filter Layer (\texttt{security}):} Intercepts every incoming request via \texttt{JwtAuthFilter} (\texttt{OncePer\allowbreak RequestFilter}), extracts and verifies HMAC-SHA256 JWT signatures via \texttt{JwtService}, cross-checks live account active/lockout states in MySQL, and populates Spring Security's \texttt{Security\allowbreak ContextHolder} with an immutable \texttt{UserPrincipal} record.
+    \item \textbf{REST Controller \& Authorization Layer (\texttt{controller}):} Nine domain-focused \texttt{@RestController} classes expose JSON endpoints under \texttt{/api/*}, enforcing method-level Role-Based Access Control via \texttt{@PreAuthorize} annotations and input sanitization prior to executing business logic.
+    \item \textbf{Transactional Business \& Audit Layer (\texttt{service} \& \texttt{@Transactional}):} Coordinates multi-table state transitions within atomic \texttt{@Transactional} boundaries while recording security audit trails (\texttt{audit\_logs}) and real-time operational alerts (\texttt{notifications}) through \texttt{AuditService}.
+    \item \textbf{Relational Persistence Layer (Spring \texttt{JdbcTemplate} \& MySQL 8.0):} Executes parameterized SQL queries and updates directly against normalized MySQL InnoDB tables, analytical SQL Views (\texttt{v\_customer\_\allowbreak balances}, \texttt{v\_lot\_\allowbreak balances}, \texttt{v\_allocation\_\allowbreak costs}, \texttt{v\_farm\_\allowbreak labor\_cost}), and database-level immutability triggers, governed globally by \texttt{Global\allowbreak Exception\allowbreak Handler} for consistent HTTP error contracts.
+\end{itemize}
+
+\subsection{Source Code Organization}
+The backend codebase follows a clean package hierarchy under \texttt{com.farm.management}, as illustrated in Figure~\ref{fig:backend-architecture}.
+
+{\linespread{1.12}\selectfont
+\begin{lstlisting}[numbers=none, frame=single, basicstyle=\footnotesize\ttfamily, breaklines=true]
+backend/src/main/java/com/farm/management/
+|-- FarmApplication.java              # Spring Boot 3.3 entry point
+|-- config/
+|   |-- SecurityConfig.java           # Stateless filter chain, CORS, BCrypt(10)
+|   `-- DataSeeder.java               # Idempotent operational bootstrap seeder
+|-- controller/                       # Domain-partitioned REST API controllers
+|   |-- AuthController.java           # Login, lockout, profile, password rotation
+|   |-- UserController.java           # Account provisioning, lock/unlock, notifications
+|   |-- CustomerController.java       # Debtor profiles & credit ceiling governance
+|   |-- InventoryController.java      # Product catalog, FIFO lot intake & farm transfer
+|   |-- LedgerController.java         # Draft staging, SSoD approval, Main Ledger & aging
+|   |-- LogisticsController.java      # Delivery orders, trip dispatch, PoD & mismatch
+|   |-- FarmController.java           # Pens, feed logging, health alerts & harvest sales
+|   |-- HrController.java             # Shift timesheets, dynamic payroll & trip payout
+|   `-- PortalController.java         # IDOR-protected Customer self-service portal
+|-- exception/
+|   `-- GlobalExceptionHandler.java   # Centralized HTTP 400/401/403/409/423 JSON handler
+|-- security/
+|   |-- JwtAuthFilter.java            # Dual-channel Bearer & HttpOnly cookie filter
+|   |-- JwtService.java               # JJWT 0.12.6 HMAC-SHA256 signing & parsing
+|   `-- UserPrincipal.java            # Authenticated user identity & authority record
+`-- service/
+    `-- AuditService.java             # Centralized security audit & Admin notification hub
+\end{lstlisting}
+}
+\captionof{figure}{Backend Project Architecture Directory Structure}
+\label{fig:backend-architecture}
+
+\subsection{Role-Based Access Control and Physical Role Mapping}
+While system requirements analyze five conceptual stakeholder personas, real-world storefront operations distinguish between a trusted senior manager (who can record factory consignments and dispatch trucks) and regular counter clerks. Accordingly, the Spring Security layer maps the five business actors onto \textbf{six physical role records} in the MySQL \texttt{roles} table:
+
+\begin{itemize}
+    \item \textbf{Administrator $\rightarrow$ \texttt{ROLE\_ADMIN} (\texttt{role\_id = 1}):} Sovereign authority over Main Ledger commits/adjustments, credit ceilings, pen creation, harvest settlement, payroll finalization, and user lifecycle management. Enforced as a singleton account in MySQL via a stored generated unique key (\texttt{single\_role\_key}).
+    \item \textbf{Staff $\rightarrow$ \texttt{ROLE\_SENIOR\_STAFF} (\texttt{role\_id = 2}) \& \texttt{ROLE\_COMPANY\_STAFF} (\texttt{role\_id = 3}):} \texttt{SENIOR\_STAFF} (also singleton-constrained) manages warehouse lot intake, farm stock transfers, customer creation, and delivery trip assignment, while both roles stage POS entries into \texttt{draft\_ledgers} without commit privileges over \texttt{main\_ledgers} (enforcing SSoD).
+    \item \textbf{Farm Worker $\rightarrow$ \texttt{ROLE\_FARM\_STAFF} (\texttt{role\_id = 4}):} Scoped strictly to farms assigned in \texttt{employee\_farms} (\texttt{enforceFarmAccess()}); authorized to record pen feeding (\texttt{POST /api/farm/feed-logs}) and health/mortality reports (\texttt{POST /api/farm/health-reports}).
+    \item \textbf{Customer $\rightarrow$ \texttt{ROLE\_CUSTOMER} (\texttt{role\_id = 5}):} Restricted exclusively to \texttt{GET /api/portal/me}, where \texttt{PortalController} derives \texttt{customer\_id} directly from the authenticated JWT \texttt{userId} to prevent Insecure Direct Object Reference (IDOR) data leaks.
+    \item \textbf{Independent Shipper $\rightarrow$ \texttt{ROLE\_SHIPPER} (\texttt{role\_id = 6}):} Restricted to viewing assigned trips and updating stop fulfillment states on trips where \texttt{trips.shipper\_id == principal.userId()}.
+\end{itemize}
+
+\noindent Authentication combines \textbf{BCrypt} (strength 10) password hashing with a brute-force protection state machine in \texttt{AuthController}: five consecutive failed password attempts set \texttt{locked\_until = UTC\_TIMESTAMP() + 15 minutes} and return \texttt{HTTP 423 Locked}. Upon valid login, \texttt{JwtService} signs a token delivered simultaneously in the JSON body (for \texttt{Bearer} headers) and in an \texttt{HttpOnly}, \texttt{SameSite=Lax} cookie (\texttt{pigit\_token}).
+
+\subsection{Core Transactional Workflows}
+Critical multi-step domain operations are encapsulated in Spring \texttt{@Transactional} methods to guarantee all-or-nothing execution:
+\begin{itemize}
+    \item \textbf{Barn Feeding \& Optimistic Inventory Deduction:} Recording pen feed intake (\texttt{Farm\allowbreak Controller.\allowbreak logFeed}) atomically inserts into \texttt{feed\_usages}, appends a negative \texttt{FEED\_ISSUE} entry to \texttt{stock\_movements}, and decrements \texttt{inventories} with optimistic version incrementing (\texttt{version = version + 1}) and automatic fallback from farm sub-stock (\texttt{location\_key = farmId}) to central store stock (\texttt{location\_key = 0}).
+    \item \textbf{Dual-Ledger Staging \& SSoD Approval:} Counter staff stage debt or repayment entries into \texttt{draft\_ledgers} (\texttt{PENDING}), notifying the Administrator. Approving (\texttt{/drafts/\allowbreak \{id\}/\allowbreak confirm}) or adjusting (\texttt{/drafts/\allowbreak \{id\}/\allowbreak adjust}) atomically locks the draft row, appends an immutable \texttt{DRAFT\_\allowbreak APPROVED} record into \texttt{main\_ledgers}, and writes a before/after trace into \texttt{ledger\_\allowbreak audit\_logs}.
+    \item \textbf{Logistics Source B Auto-Committal \& Exception Holding:} When an assigned shipper marks a stop \texttt{DELIVERED} (\texttt{Logistics\allowbreak Controller.\allowbreak updateStopStatus}), the transaction updates \texttt{trip\_stops} and \texttt{orders}, logs \texttt{SALE} stock movements, decrements warehouse inventory, and automatically appends a \texttt{DELIVERY\_\allowbreak SUCCESS} debt entry into \texttt{main\_ledgers}. Conversely, reporting \texttt{MISMATCH\_QTY} withholds ledger posting and notifies the Administrator to execute \texttt{resolveMismatch} (\texttt{DELIVERY\_\allowbreak MISMATCH\_\allowbreak MANUAL}).
+\end{itemize}

@@ -1,0 +1,76 @@
+\begin{titlepage}
+\thispagestyle{empty}
+
+% Add rectangle frames to cover page
+\AddToShipoutPictureBG*{%
+    \AtPageLowerLeft{%
+        \begin{tikzpicture}[overlay]
+            % Outer frame with width 2pt
+            \draw[line width=3pt]
+            (3cm, 2cm) rectangle (\paperwidth-2cm, \paperheight-2cm);
+            % Inner frame with width 1pt
+            \draw[line width=1pt]
+            (3.1cm, 2.1cm) rectangle (\paperwidth-2.1cm, \paperheight-2.1cm);
+        \end{tikzpicture}%
+    }%
+}
+
+\begin{center}
+    \vspace*{-2.5cm}
+
+    \fontsize{15pt}{18pt}\selectfont
+    \textbf{VIETNAM NATIONAL UNIVERSITY HO CHI MINH CITY}
+    
+    \textbf{HO CHI MINH CITY UNIVERSITY OF TECHNOLOGY}
+    
+    \textbf{FACULTY OF COMPUTER SCIENCE AND ENGINEERING}
+    \begin{figure}[H]
+        \centering
+        \includegraphics[scale=0.3]{images/Logo_BK.png}
+    \end{figure}
+
+    \textbf{CAPSTONE PROJECT REPORT}
+
+    \textbf{SEMESTER 261 ACADEMIC YEAR 2026-2027}
+
+    \rule{0.8\textwidth}{0.5pt}
+    
+    \fontsize{20pt}{18pt}\selectfont
+    \textcolor{blue}{\textbf{\MakeUppercase{Pigit: Comprehensive Farm Management Platform}}}
+
+    % \textcolor{blue}{\textbf{\MakeUppercase{}}}
+
+    \vspace{-0.3cm}
+    
+    \rule{0.8\textwidth}{0.5pt}
+
+    \vspace{0.4cm}
+
+    \fontsize{15pt}{18pt}\selectfont
+    \textbf{MAJOR: COMPUTER SCIENCE}
+
+    \vspace{0.2cm}
+
+    \begin{tabular}{l l}
+        \textbf{COUNCIL:} & <NAME> \\
+        \textbf{SUPERVISOR(s):} & Truong Tuan Anh, Ph.D \\
+        \textbf{REVIEWER:} &  <NAME>\\
+
+    \end{tabular}
+    
+    \textbf{------o0o------}
+
+    
+    \begin{tabular}{l l}
+        \textbf{STUDENT 1:} & NGUYỄN TRUNG KIÊN - 2252396 \\
+        \textbf{STUDENT 2:} & ĐỖ MINH HIỂN - 2252222 \\
+        \textbf{STUDENT 3:} & HUỲNH VĂN ANH HOÀNG - 2252229 \\
+    \end{tabular}
+
+    \vspace{1.5cm}
+
+    HO CHI MINH CITY, December 2026
+
+\end{center}
+
+\end{titlepage}

@@ -1,0 +1,47 @@
+\section{Functional and Business Rule Testing}
+\label{sec:functional_testing}
+
+\subsection{Scope and Verification Methodology}
+Unlike generic CRUD web applications, the correctness of an agricultural ERP hinges on strict financial invariants, authorization boundaries, and state-machine transitions. Functional verification of the Pigit platform was designed across three complementary layers:
+
+\begin{enumerate}
+    \item \textbf{Security \& RBAC/SSoD Boundary Testing:} Validates BCrypt credential verification, 5-strike / 15-minute brute-force lockouts (\texttt{HTTP 423}), method-level \texttt{@PreAuthorize} role enforcement across all 6 physical roles, farm-level data scoping (\texttt{employee\_\allowbreak farms}), and IDOR isolation on the Customer Self-Service Portal (\texttt{/api/\allowbreak portal/me}).
+    \item \textbf{Transactional Domain Workflow Testing:} Verifies multi-table \texttt{@Transactional} atomicity across Draft-to-Main Ledger committal (Source A), Shipper delivery confirmation (Source B) versus \texttt{MISMATCH\_\allowbreak QTY} holding, FIFO consignment intake, pen-level feed deduction with home-warehouse fallback, and monthly payroll finalization.
+    \item \textbf{Database Constraint \& Trigger Immutability Testing:} Directly exercises MySQL 8.0 \texttt{CHECK} constraints, \texttt{STORED} generated unique keys (\texttt{single\_\allowbreak role\_key}), and the 10 \texttt{BEFORE UPDATE}/\allowbreak \texttt{BEFORE DELETE} triggers to confirm that unauthorized mutations raise \texttt{SQLSTATE '45000'} even beneath the application layer.
+\end{enumerate}
+
+\subsection{Core Business-Rule Test Matrix}
+Table~\ref{tab:functional_test_matrix} summarizes the critical functional and adversarial test scenarios verified across Pigit's backend controllers and MySQL 8.0 persistence engine.
+
+{\footnotesize\linespread{1.12}\selectfont
+\renewcommand{\arraystretch}{1.24}
+\begin{xltabular}{\textwidth}{|L{2.05cm}|L{2.95cm}|Y|L{4.35cm}|}
+\caption{Core functional, security, and database integrity verification matrix} \label{tab:functional_test_matrix} \\
+\hline
+\textbf{Test ID} & \textbf{Target Module} & \textbf{Scenario \& Adversarial / Edge Condition} & \textbf{Expected Outcome} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Test ID} & \textbf{Target Module} & \textbf{Scenario \& Adversarial / Edge Condition} & \textbf{Expected Outcome} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+TC-SEC-01 & \texttt{Auth\allowbreak Controller} & Submit 5 consecutive invalid passwords for an active \texttt{COMPANY\_\allowbreak STAFF} account. & Counter reaches 5; \texttt{locked\_\allowbreak until} set to $+15\text{ min}$; subsequent attempt returns \texttt{HTTP 423 Locked} and logs \texttt{LOGIN\_\allowbreak BLOCKED\_\allowbreak LOCKED}. \\ \hline
+TC-SEC-02 & \texttt{users} Schema & Attempt to insert a second \texttt{ADMIN} (\texttt{role\_id=1}) or second \texttt{SENIOR\_\allowbreak STAFF} (\texttt{role\_id=2}). & Rejected by MySQL \texttt{UNIQUE KEY} \texttt{uq\_users\_\allowbreak single\_role} on stored generated column \texttt{single\_\allowbreak role\_key}. \\ \hline
+TC-SEC-03 & \texttt{Ledger\allowbreak Controller} & \texttt{SENIOR\_\allowbreak STAFF} stages a draft (\texttt{POST /api/\allowbreak drafts}) and attempts to self-approve (\texttt{POST /api/\allowbreak drafts/\allowbreak \{id\}/\allowbreak confirm}). & Staging succeeds (\texttt{PENDING}); self-approval blocked with \texttt{HTTP 403 Forbidden} enforcing SSoD. \\ \hline
+TC-SEC-04 & \texttt{Portal\allowbreak Controller} & Authenticated \texttt{CUSTOMER} queries \texttt{GET /api/\allowbreak portal/me} attempting to pass another debtor's ID parameter. & Controller ignores external IDs, resolves \texttt{customer\_id} strictly from JWT \texttt{principal.\allowbreak userId()}, preventing IDOR leakage. \\ \hline
+TC-LDG-01 & \texttt{main\_\allowbreak ledgers} Trigger & Execute direct SQL \texttt{UPDATE} or \texttt{DELETE} on an existing \texttt{main\_\allowbreak ledgers} row. & Aborted immediately by \texttt{trg\_main\_\allowbreak ledgers\_\allowbreak bu/bd} with \texttt{SQLSTATE '45000'} (append-only enforcement). \\ \hline
+TC-LDG-02 & \texttt{draft\_\allowbreak ledgers} Trigger & Attempt to modify or delete a draft row whose status is already \texttt{CONFIRMED} or \texttt{CANCELLED}. & Blocked by \texttt{trg\_draft\_\allowbreak bu/bd} (\texttt{processed drafts are locked}) and guarded by \texttt{require\allowbreak Pending\allowbreak Draft()}. \\ \hline
+TC-LDG-03 & \texttt{Ledger\allowbreak Controller} & Administrator posts a negative compensating adjustment (\texttt{-200,000 VND}) via \texttt{POST /api/\allowbreak ledgers/\allowbreak adjust}. & Appends a positive \texttt{PAYMENT} row with \texttt{source\_type=\allowbreak 'ADMIN\_\allowbreak ADJUSTMENT'} and \texttt{adjusts\_\allowbreak ledger\_id}; \texttt{v\_customer\_\allowbreak balances} reduces \texttt{current\_debt} without inflating \texttt{total\_paid}. \\ \hline
+TC-LOG-01 & \texttt{Logistics\allowbreak Controller} & Assigned \texttt{SHIPPER} marks stop \texttt{DELIVERED} twice due to mobile network retry. & First call deducts stock and posts \texttt{DELIVERY\_\allowbreak SUCCESS} to \texttt{main\_\allowbreak ledgers}; duplicate post prevented idempotently via \texttt{uq\_ml\_order}. \\ \hline
+TC-LOG-02 & \texttt{Logistics\allowbreak Controller} & Shipper reports \texttt{MISMATCH\_\allowbreak QTY} (28 delivered vs.\ 30 ordered bags). & Order enters \texttt{MISMATCH\_\allowbreak QTY}; Main Ledger post is withheld; \texttt{DELIVERY\_\allowbreak MISMATCH} alert sent to Admin until \texttt{resolve-\allowbreak mismatch} posts exact 28-bag receivable. \\ \hline
+TC-FRM-01 & \texttt{Farm\allowbreak Controller} & \texttt{FARM\_\allowbreak STAFF} assigned only to Farm A attempts to log feed for a pen in Farm B. & Blocked by \texttt{enforceFarm\allowbreak Access()} checking \texttt{employee\_\allowbreak farms}, throwing \texttt{Security\allowbreak Exception}. \\ \hline
+TC-FRM-02 & \texttt{Farm\allowbreak Controller} & Worker logs 12 bags of feed when on-farm stock is 0 but central store stock is 340 bags. & \texttt{@Transactional} fallback deducts 12 bags from central store (\texttt{location\_\allowbreak key=0}) and increments \texttt{inventories.\allowbreak version}; rolls back completely if both are insufficient. \\ \hline
+TC-HRP-01 & \texttt{Hr\allowbreak Controller} \& Views & Admin finalizes monthly payslip for a worker assigned to 2 farms in \texttt{employee\_\allowbreak farms}. & Payslip transitions to \texttt{FINALIZED}; \texttt{v\_farm\_\allowbreak labor\_cost} automatically allocates $50\%$ of \texttt{final\_\allowbreak amount} to each farm's P\&L. \\ \hline
+\end{xltabular}
+}

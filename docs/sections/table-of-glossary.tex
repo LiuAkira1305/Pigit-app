@@ -1,0 +1,31 @@
+\chapter*{Table of Glossary}
+
+\begin{xltabular}{\textwidth}{|p{4.2cm}|X|}
+\hline
+\textbf{Term} & \textbf{Domain Meaning in Pigit} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Term} & \textbf{Domain Meaning in Pigit} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+\textbf{Dual-Ledger System} & A two-stage accounting workflow separating provisional staff entries (\textit{Draft Ledger}) from permanent financial records (\textit{Main Ledger}) to mirror and secure traditional family agribusiness bookkeeping. \\ \hline
+\textbf{Draft Ledger} & The mutable staging table (\texttt{draft\_ledgers}) where store personnel record counter credit sales or cash repayments awaiting Administrator review, adjustment, or cancellation. \\ \hline
+\textbf{Main Ledger} & The strictly append-only accounting journal (\texttt{main\_ledgers}) guarded by database triggers that prohibit \texttt{UPDATE} and \texttt{DELETE} statements once an entry is committed. \\ \hline
+\textbf{Source A Committal} & Direct storefront ledger posting triggered when the Administrator approves or adjusts a staged counter entry (\texttt{DRAFT\_APPROVED}) or records a direct settlement (\texttt{ADMIN\_DIRECT}). \\ \hline
+\textbf{Source B Committal} & Automated system-driven ledger posting (\texttt{DELIVERY\_SUCCESS}) triggered atomically when an Independent Shipper confirms full order fulfillment at a customer's farm. \\ \hline
+\textbf{Compensating Adjustment} & An append-only corrective journal entry (\texttt{ADMIN\_ADJUSTMENT}) referencing a prior \texttt{ledger\_id} via \texttt{adjusts\_ledger\_id} to rectify historical amounts without mutating original records. \\ \hline
+\textbf{Credit Ceiling ($\theta_u$)} & The maximum outstanding receivable balance authorized by the Administrator for a specific customer $u$ before new credit orders require explicit managerial override. \\ \hline
+\textbf{Debt Aging Matrix} & A credit-risk classification report partitioning unpaid customer receivables into four delinquency horizons: $0\text{--}30$, $31\text{--}60$, $61\text{--}90$, and $>90$ days past due. \\ \hline
+\textbf{Feed Conversion Ratio (FCR)} & A primary zootechnical efficiency indicator measuring the total mass of compound feed consumed per unit of live swine body weight gained across a rearing cycle. \\ \hline
+\textbf{Average Daily Gain (ADG)} & The mean daily live-weight increase per animal over a monitoring interval, used to monitor herd growth trajectories and detect sub-clinical health issues. \\ \hline
+\textbf{Pig Batch Allocation} & The assignment (\texttt{pig\_batch\_allocations}) of a specific headcount from an imported piglet consignment (\texttt{pig\_import\_batches}) into a physical barn pen (\texttt{pens}) for isolated cost and mortality tracking. \\ \hline
+\textbf{FIFO Lot Depletion} & An inventory control rule prioritizing older compound feed lots (\texttt{import\_details}) based on earliest expiration date to prevent moisture spoilage and mycotoxin loss. \\ \hline
+\textbf{Proof of Delivery (PoD)} & Photographic or signed receipt evidence captured on-site by an Independent Shipper to substantiate physical bag handover at a satellite farm. \\ \hline
+\end{xltabular}

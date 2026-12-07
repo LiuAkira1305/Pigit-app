@@ -1,0 +1,29 @@
+\section{Database Management Systems}
+\label{sec:tech_database}
+
+Because Pigit replaces handwritten debt and inventory ledgers with a digital single source of truth, the underlying persistence engine must provide strict relational integrity, row-level concurrency control, declarative domain constraints, and procedural triggers capable of blocking destructive edits at the storage layer. Table~\ref{tab:rdbms_comparison} compares three major Relational Database Management Systems (RDBMS).
+
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.25}
+\begin{xltabular}{\textwidth}{|L{2.5cm}|Y|Y|Y|}
+\caption{Comparison of relational database management systems for OLTP workloads} \label{tab:rdbms_comparison} \\
+\hline
+\textbf{Criteria} & \textbf{MySQL 8.0+ (InnoDB)} & \textbf{PostgreSQL} & \textbf{Microsoft SQL Server} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Criteria} & \textbf{MySQL 8.0+ (InnoDB)} & \textbf{PostgreSQL} & \textbf{Microsoft SQL Server} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+\textbf{Advantages} & High read/write OLTP throughput with clustered primary-key indexing in InnoDB, enforced \texttt{CHECK} constraints (since 8.0.16), \texttt{STORED} generated columns, \texttt{SIGNAL} \texttt{SQLSTATE} procedural triggers, low memory overhead, and straightforward administration for SME deployments \cite{mysql80_docs}. & Advanced SQL standard compliance, rich extensible types (JSONB, PostGIS), partial indexes, and strong analytical query optimization for complex reporting \cite{rdbms_comparison_docs}. & Comprehensive enterprise tooling (SSMS, SSRS), tight .NET integration, and advanced commercial high-availability clustering \cite{rdbms_comparison_docs}. \\ \hline
+\textbf{Disadvantages} & Lacks native partial unique indexes (addressed cleanly via virtual/stored generated columns) and fewer geospatial/\allowbreak OLAP extensions than PostgreSQL \cite{mysql80_docs}. & Higher per-connection process memory overhead and steeper vacuum/tuning complexity for small family-enterprise servers \cite{rdbms_comparison_docs}. & Proprietary commercial licensing costs and heavier resource requirements for Linux container deployments \cite{rdbms_comparison_docs}. \\ \hline
+\end{xltabular}
+}
+
+\noindent \textbf{Justification of Selection:} \textbf{MySQL 8.0+ (InnoDB storage engine)} \cite{mysql80_docs} is selected as the primary transactional database for Pigit. InnoDB provides full ACID compliance, foreign-key referential integrity across all 25 operational tables, and fast clustered index lookups on high-frequency keys (\texttt{ledger\_\allowbreak id}, \texttt{order\_\allowbreak id}, \texttt{allocation\_\allowbreak id}). Crucially, Pigit leverages modern MySQL 8.0 features directly in its schema design: (1) enforced \texttt{CHECK} constraints validating non-negative prices, valid ledger source combinations, and mandatory failure reasons; (2) \texttt{GENERATED} \texttt{ALWAYS} \texttt{AS ... STORED} columns automating feed lot expiry dates ($+2$ months), projected swine harvest dates ($+120$ days), net finalized payrolls, and singleton role enforcement (\texttt{single\_\allowbreak role\_\allowbreak key}); (3) nine SQL \texttt{VIEW}s computing real-time debtor balances and per-pen farming costs without denormalized drift; and (4) \texttt{BEFORE UPDATE}/\allowbreak \texttt{BEFORE DELETE} triggers raising \texttt{SQLSTATE} \texttt{'45000'} to guarantee physical immutability of the Main Ledger \cite{silberschatz2020database}, \cite{mysql80_docs}.

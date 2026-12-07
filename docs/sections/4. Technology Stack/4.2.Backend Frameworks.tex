@@ -1,0 +1,29 @@
+\section{Backend Frameworks}
+\label{sec:tech_backend}
+
+Unlike content-centric web applications, an integrated agribusiness ERP requires deterministic financial arithmetic, fine-grained Role-Based Access Control with Static Separation of Duties (SSoD), and strict atomic transactions spanning inventory lots, customer orders, and accounting ledgers. Table~\ref{tab:backend_comparison} compares three widely adopted backend frameworks.
+
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.25}
+\begin{xltabular}{\textwidth}{|L{2.5cm}|Y|Y|Y|}
+\caption{Comparison of enterprise backend development frameworks} \label{tab:backend_comparison} \\
+\hline
+\textbf{Criteria} & \textbf{Java Spring Boot} & \textbf{Django (Python)} & \textbf{Express.js (Node.js)} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Criteria} & \textbf{Java Spring Boot} & \textbf{Django (Python)} & \textbf{Express.js (Node.js)} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+\textbf{Advantages} & Compile-time static typing (Java 21), declarative ACID transaction management (\texttt{@Trans\-actional}), industry-standard method-level security (\texttt{Spring} \texttt{Security}), mature JDBC/JPA connection pooling (HikariCP), and high multi-threaded throughput \cite{springboot_docs}. & Batteries-included Python framework with built-in ORM, admin scaffolding, and rapid prototyping capabilities, particularly strong when tightly coupled with data science scripts \cite{backend_frameworks_docs}. & Lightweight, non-blocking event-driven I/O model sharing JavaScript across full-stack teams with minimal startup boilerplate for simple REST APIs \cite{backend_frameworks_docs}. \\ \hline
+\textbf{Disadvantages} & More structured configuration and JVM memory footprint compared with minimalist scripting frameworks \cite{springboot_docs}. & Dynamic typing and Global Interpreter Lock (GIL) constraints require extra care for concurrent transactional workloads and strict monetary invariants \cite{backend_frameworks_docs}. & Lacks standardized built-in transaction boundaries, security filter chains, and architectural conventions, increasing maintenance risk in financial systems \cite{backend_frameworks_docs}. \\ \hline
+\end{xltabular}
+}
+
+\noindent \textbf{Justification of Selection:} \textbf{Java 21} with \textbf{Spring Boot (v3.3.4)} \cite{springboot_docs} is selected to implement the Pigit backend as a \textbf{Modular Monolith}. First, Java's strict 64-bit integer arithmetic (\texttt{long}/\texttt{Long}) eliminates IEEE-754 floating-point rounding errors in VND debt, FIFO lot costing, and dynamic payroll calculations. Second, Spring's declarative \texttt{@Transactional} boundary guarantees that multi-table operations---such as confirming a shipper delivery, logging a \texttt{stock\_movements} row, incrementing optimistic lock versions on \texttt{inventories}, and posting an append-only \texttt{main\_ledgers} entry---commit atomically or roll back completely upon failure. Third, \texttt{Spring Security} provides battle-tested filter chains and \texttt{@PreAuthorize} expressions to enforce SSoD across all six physical database roles without custom boilerplate.

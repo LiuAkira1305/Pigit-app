@@ -1,0 +1,168 @@
+% !TeX program = xelatex
+\documentclass[12pt]{report}
+\usepackage[fontsize=13pt]{scrextend}
+\usepackage[a4paper,top=2cm,bottom=2cm,left=3cm,right=2cm,headheight=45pt,includehead,includefoot]{geometry}
+
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}
+\usepackage{float}
+\usepackage[style=numeric, sorting=none]{biblatex}
+\addbibresource{sections/ref.bib}
+
+\usepackage{caption}
+\usepackage{eso-pic}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{anyfontsize}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{lscape}
+\usepackage{longtable}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{rotating}
+\usepackage{pgfplots}
+\usepackage[section]{placeins}
+\usepackage{xltabular}
+\usepackage{array}
+\usepackage{multirow}
+\pgfplotsset{compat=1.17}
+
+\linespread{1.5}
+\setlength{\emergencystretch}{2em}
+
+% Định nghĩa kiểu cột căn trái/giữa/phải chống giãn chữ xấu trong bảng hẹp
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks,
+    citecolor=black,
+    filecolor=black,
+    linkcolor=black,
+    urlcolor=black
+}
+
+\lstset{
+    basicstyle=\small\ttfamily,
+    numbers=left,
+    frame=single,
+}
+
+\newcommand{\Khang}[1]{\textcolor{red!70!pink}{\textbf{\textit{#1}}}}
+
+% Định dạng tiêu đề chương
+\titleformat{\chapter}[display]{\normalfont\huge\bfseries}{\chaptertitlename\ \thechapter}{5pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{-53pt}{20pt}
+
+% ==========================================
+% CẤU HÌNH HEADER VÀ FOOTER
+% ==========================================
+\pagestyle{fancy}
+\fancyhead{} % clear all header fields
+\fancyhead[L]{%
+  \begin{tabular}{rl}
+    \begin{picture}(25,15)(0,0)
+      \put(0,-8){\includegraphics[width=12mm, height=8mm]{images/Logo_BK.png}}
+    \end{picture}&
+    \begin{tabular}{l}
+      \textbf{\bfseries\ttfamily Ho Chi Minh City University of Technology}\\
+      \textbf{\bfseries\ttfamily Faculty of Computer Science and Engineering}
+    \end{tabular}
+  \end{tabular}%
+}
+\fancyhead[R]{}
+\fancyfoot{} % clear all footer fields
+\fancyfoot[L]{\scriptsize\ttfamily Pigit: Comprehensive Farm Management Platform - Academic year 2026 - 2027}
+\fancyfoot[R]{\scriptsize\ttfamily Page {\thepage}/\pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\footrulewidth}{0.3pt}
+
+% Hiển thị Header ở các trang đầu chương
+\makeatletter
+\let\ps@plain\ps@fancy
+\makeatother
+% ==========================================
+
+\begin{document}
+
+\input{sections/cover-page}
+
+\clearpage
+\setcounter{page}{1}
+
+\input{sections/ins-signature}
+\input{sections/decl-of-authen}
+\input{sections/ack}
+\input{sections/abstract}
+\input{sections/list-of-abbreviations}
+\input{sections/table-of-glossary}
+
+\input{sections/contents}
+
+\chapter{Introduction}
+\input{sections/1.Introduction/1.1.Motivation}
+\input{sections/1.Introduction/1.2.Goals}
+\input{sections/1.Introduction/1.3.Scope}
+\input{sections/1.Introduction/1.4.Thesis-structure}
+
+\chapter{Theoretical Background}
+\textit{This chapter presents foundational theories and domain concepts underlying the Pigit platform.}
+\input{sections/2. Theoretical Background/2.1.Digital Transformation in Agriculture}
+\input{sections/2. Theoretical Background/2.2.Management Information Systems - MIS}
+\input{sections/2. Theoretical Background/2.3.Software Architectural Paradigms and Security}
+\input{sections/2. Theoretical Background/2.4 Livestock and Agribusiness Domain Fundamentals}
+
+\chapter{Related Works and Market Analysis}
+\input{sections/3. Related Works and Market Analysis/3.1.Analysis of Similar Software Systems on the Market}
+\input{sections/3. Related Works and Market Analysis/3.2.How Pigit Differs from Existing Market Solutions (Core Strengths)}
+\input{sections/3. Related Works and Market Analysis/3.3.Summary and Feature Comparison}
+
+\chapter{Technology Stack}
+\input{sections/4. Technology Stack/4.1.Frontend Technologies}
+\input{sections/4. Technology Stack/4.2.Backend Frameworks}
+\input{sections/4. Technology Stack/4.3.Database Management Systems}
+\input{sections/4. Technology Stack/4.4.Security, API Documentation and Deployment Tools}
+
+\chapter{The Proposed System}
+\input{sections/5. The Proposed System/5.1.Stakeholders and User Role Analysis}
+\input{sections/5. The Proposed System/5.2.System Requirements}
+\input{sections/5. The Proposed System/5.3.Use Case Design}
+\input{sections/5. The Proposed System/5.4.System Architecture and Access Control Design}
+\input{sections/5. The Proposed System/5.5.Behavioral Design}
+\input{sections/5. The Proposed System/5.6.Class Design}
+\input{sections/5. The Proposed System/5.7.Database Design}
+\input{sections/5. The Proposed System/5.8.API Design}
+\input{sections/5. The Proposed System/5.9.UX UI Design}
+
+\chapter{Implementation}
+\input{sections/6. Implementation/6.1.Frontend Implementation}
+\input{sections/6. Implementation/6.2.Backend Implementation}
+\input{sections/6. Implementation/6.3.Database and Dual-Ledger Integrity Implementation}
+\input{sections/6. Implementation/6.4.Infrastructure Implementation}
+
+\chapter{Evaluation}
+\input{sections/7. Evaluation/7.1.Functional and Business Rule Testing}
+\input{sections/7. Evaluation/7.2.Backend and API Performance Evaluation}
+\input{sections/7. Evaluation/7.3.Frontend and Usability Evaluation}
+
+\chapter{Conclusion}
+\input{sections/8. Conclusion/8.1.Achievements}
+\input{sections/8. Conclusion/8.2 Future Works}
+
+\clearpage
+\input{sections/references}
+
+\appendix
+\input{sections/appendixes/appendix}
+\input{sections/appendixes/plan}
+
+\end{document}

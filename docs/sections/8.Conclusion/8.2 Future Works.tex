@@ -1,0 +1,18 @@
+\section{Future Works}
+\label{sec:future_works}
+
+While the current release of Pigit fulfills the core transactional, accounting, and operational objectives defined within the MVP scope, the structured historical datasets accumulated by its Modular Monolith architecture open several high-impact avenues for future expansion:
+
+\begin{itemize}
+    \item \textbf{Comprehensive Veterinary Treatment \& Vaccination Protocols:} Currently, Pigit records sick swine counts, symptom notes, and aggregate medication costs per incident (\texttt{pig\_health\_reports}). Future iterations will introduce structured veterinary protocol templates, automated age-based vaccination calendars (e.g., Classical Swine Fever, FMD, PRRS), and antibiotic withdrawal-period locks prior to slaughter harvest.
+
+    \item \textbf{AI-Driven Livestock Growth \& Harvest Date Forecasting:} Whereas the current schema projects baseline harvest windows deterministically as $\texttt{import\_date} + 120\text{ days}$, future updates can train regression and time-series models over accumulated pen-level feed intake (\texttt{feed\_usages}), breed type, seasonal temperature, and historical harvest weights (\texttt{pig\_sales}) to predict optimal market sale dates and expected Feed Conversion Ratios ($\text{FCR}$) with higher precision.
+
+    \item \textbf{IoT Barn Environmental Telemetry Integration:} Integrating low-cost MQTT/LoRaWAN barn sensors (ambient temperature, relative humidity, $\text{NH}_3$ ammonia concentration, and water flow meters) into the Farm Operations module will enable automated fan/misting actuation and early respiratory stress alerts before visible clinical symptoms emerge.
+
+    \item \textbf{Capacitated Vehicle Routing Optimization (CVRP) for Feed Trucks:} Building upon the multi-stop \texttt{trips} and \texttt{trip\_stops} schema, integrating geospatial coordinates and Capacitated Vehicle Routing Problem heuristics will automatically sequence rural customer stops according to truck tonnage limits and rural road distances, reducing fuel expenditure and turnaround times.
+
+    \item \textbf{Automated QR / Biometric Shift Timekeeping:} Replacing manual shift attendance entry (\texttt{timesheets}) with dynamic barn-gate QR check-ins or biometric terminals will eliminate timekeeping disputes and streamline monthly payroll compilation.
+
+    \item \textbf{VietQR \& Banking Webhook Reconciliation:} Integrating dynamic VietQR payment codes onto customer debt statements alongside bank-transfer webhook listeners will allow incoming repayments to automatically stage verified \texttt{PAYMENT} drafts for one-click Administrator confirmation.
+\end{itemize}

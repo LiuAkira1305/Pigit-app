@@ -1,0 +1,20 @@
+\section{Infrastructure Implementation}
+\label{sec:infrastructure_implementation}
+
+To enable reliable, low-overhead operation for a family-owned enterprise without requiring dedicated IT administrators on-site, Pigit adopts a containerized deployment architecture using \textbf{Docker}, \textbf{Docker Compose}, and \textbf{Nginx}.
+
+\subsection{Containerization Strategy and Topology}
+The runtime environment is partitioned into three isolated Linux containers orchestrated on a private Docker bridge network (\texttt{pigit-net}):
+
+\begin{itemize}
+    \item \textbf{Edge \& Static SPA Container (\texttt{pigit-web} -- Nginx Alpine):} Serves the production-compiled Vite static bundle (\texttt{dist/}) with aggressive asset caching and \texttt{gzip} compression. Client-side SPA deep links (\texttt{/admin/*}) fall back cleanly to \texttt{index.html}, while API calls matching \texttt{/api/*} are reverse-proxied internally to \texttt{http://pigit-api:8080/api/} with forwarded client IP headers (\texttt{X-Real-IP}, \texttt{X-Forwarded-Proto}) preserved for \texttt{AuditService} logging.
+    \item \textbf{Application Backend Container (\texttt{pigit-api} -- Eclipse Temurin JRE 21):} Executes the packaged Spring Boot 3.3 fat JAR as a non-root OS user. Startup readiness is exposed via \texttt{GET /api/health}, which executes a live JDBC probe (\texttt{SELECT 1}) before routing public traffic.
+    \item \textbf{Relational Database Container (\texttt{pigit-db} -- MySQL 8.0):} Runs InnoDB configured with \texttt{utf8mb4\_0900\_ai\_ci} collation and UTC default timezones, backed by a persistent named volume (\texttt{pigit\_mysql\_data}) and unexposed to the public internet (port \texttt{3306} bound strictly within \texttt{pigit-net}).
+\end{itemize}
+
+\subsection{Configuration Security, Idempotent Seeding, and Backup Continuity}
+\begin{itemize}
+    \item \textbf{Externalized Environment Configuration:} Sensitive parameters in \texttt{application.yml}---including \texttt{DB\_URL}, \texttt{DB\_USER}, \texttt{DB\_PASSWORD}, \texttt{JWT\_SECRET}, \texttt{JWT\_EXPIRATION}, and \texttt{CORS\_ALLOWED\_ORIGINS}---are injected via environment variables rather than hardcoded credentials, with Swagger UI (\texttt{SWAGGER\_ENABLED}) toggleable per environment.
+    \item \textbf{Idempotent Operational Bootstrap (\texttt{DataSeeder.java}):} Implementing Spring Boot's \texttt{ApplicationRunner}, \texttt{DataSeeder} verifies schema extension columns on startup and seeds initial role accounts, sample farms, feed lots, and ledger records only when \texttt{users} is empty, guaranteeing safe container restarts without data duplication.
+    \item \textbf{Backup and Recovery Continuity:} To satisfy the 30-day retention and $< 2$-hour Recovery Time Objective (\texttt{RTO}) specified in Section~5.2.4, scheduled cron jobs execute consistent online InnoDB snapshots (\texttt{mysqldump --single-transaction --routines --triggers}) paired with binary log archiving for Point-In-Time Recovery (\texttt{PITR}).
+\end{itemize}

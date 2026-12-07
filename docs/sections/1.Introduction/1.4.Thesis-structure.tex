@@ -1,0 +1,20 @@
+\section{Thesis Structure}
+The remainder of this report is organized into eight main chapters and an operational appendix as outlined below:
+
+\begin{itemize}
+    \item \textbf{Chapter 1 -- Introduction:} Presents the operational context of family-owned agribusinesses in Vietnam, highlighting the bottlenecks of paper-based bookkeeping across feed retail and swine farming. It defines the project motivation, specific objectives, in-scope and out-of-scope boundaries, and the overall structure of the thesis.
+
+    \item \textbf{Chapter 2 -- Theoretical Background:} Establishes the academic and domain foundations of the project, covering digital transformation in agriculture (Agriculture 4.0), three-tier Management Information Systems (MIS), software architectural and security paradigms (Domain-Driven Design, NIST Role-Based Access Control, Static Separation of Duties, stateless JWT authentication, and Single Page Applications), as well as livestock zootechnical metrics ($\text{FCR}$, $\text{ADG}$, mortality rates), FIFO feed lot control, and rural credit-based trade.
+
+    \item \textbf{Chapter 3 -- Related Works and Market Analysis:} Surveys existing commercial software across retail Point-of-Sale platforms and specialized swine farm management suites. It identifies the integration gap faced by hybrid feed-and-livestock enterprises and provides a multi-criteria feature comparison demonstrating the operational differentiators of Pigit.
+
+    \item \textbf{Chapter 4 -- Technology Stack:} Evaluates and justifies the core technologies selected to build the platform, comparing candidate frontend frameworks (React, Vite, Tailwind CSS), backend enterprise frameworks (Java Spring Boot), relational database management systems (MySQL 8.0+), and security, API documentation, and containerization tools.
+
+    \item \textbf{Chapter 5 -- The Proposed System:} Details the end-to-end system analysis and design of Pigit following a top-down software engineering methodology. It encompasses stakeholder and user role analysis, functional/non-functional/data requirements, use case specifications, modular monolith architecture, RBAC/SSoD permission matrices, Dual-Ledger state machines, sequence diagrams, domain class models, Extended Entity-Relationship ((E)-ERD) and physical MySQL database designs, RESTful API contracts, and multi-persona UX/UI designs.
+
+    \item \textbf{Chapter 6 -- Implementation:} Describes the practical realization of the Pigit platform, covering the React SPA frontend architecture, the Java 21 / Spring Boot 3.3 backend implementation, database-level Dual-Ledger immutability triggers and ACID inventory workflows in MySQL 8.0, and containerized deployment infrastructure.
+
+    \item \textbf{Chapter 7 -- Evaluation:} Validates system correctness, performance, and usability against the defined requirements. It presents functional and business-rule test suites (verifying ledger immutability, SSoD boundaries, FIFO depletion, and delivery mismatch reconciliation), backend REST API latency benchmarking, and cross-device frontend usability and bundle evaluations.
+
+    \item \textbf{Chapter 8 -- Conclusion:} Summarizes the principal achievements of the capstone project through a requirements traceability review, reflects on current operational limitations, and outlines a structured roadmap for future enhancements including veterinary protocol tracking, AI-based harvest forecasting, IoT barn telemetry, and automated route optimization.
+\end{itemize}

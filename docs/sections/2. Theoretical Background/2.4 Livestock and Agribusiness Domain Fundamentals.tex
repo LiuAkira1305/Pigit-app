@@ -1,0 +1,72 @@
+\section{Livestock and Agribusiness Domain Fundamentals}
+
+    \subsection{Swine Production Life-Cycle and Biological Metrics}
+\label{subsec:swine_metrics}
+Commercial swine production is modeled as a discrete, stage-based biological manufacturing process comprising nursery, growing, and finishing phases \cite{nrc2012nutrient}. To evaluate herd health and economic viability, computerized management platforms rely on standardized zootechnical equations \cite{nrc2012nutrient}, \cite{vandehaar2006major}:
+\vspace{0.5cm}
+
+\begin{itemize}
+    \item \textbf{Feed Conversion Ratio (FCR):} Represents the biological efficiency of converting dietary feed mass into body mass \cite{nrc2012nutrient}, \cite{vandehaar2006major}. It serves as the primary benchmark for feeding cost efficiency and is defined as:
+    \begin{equation}
+        \text{FCR} = \frac{\Delta M_{\text{feed}}}{\Delta M_{\text{weight}}} = \frac{\sum_{t=1}^{T} F_t}{W_{\text{final}} - W_{\text{initial}}}
+        \label{eq:fcr}
+    \end{equation}
+    where $F_t$ is the daily aggregate feed intake at day $t$, $W_{\text{initial}}$ is the entry batch weight, and $W_{\text{final}}$ denotes the total market biomass prior to slaughter \cite{nrc2012nutrient}.
+    
+    \item \textbf{Average Daily Gain (ADG):} Measures the mean daily growth rate of individual pigs across a defined monitoring timeframe $\Delta t = t_2 - t_1$ \cite{vandehaar2006major}:
+    \begin{equation}
+        \text{ADG} = \frac{\bar{W}_{t_2} - \bar{W}_{t_1}}{t_2 - t_1}
+        \label{eq:adg}
+    \end{equation}
+    where $\bar{W}_t$ is the recorded mean weight per pig at timestamp $t$. Significant negative deviations from established breed growth curves trigger veterinary inspections for sub-clinical disease outbreaks or nutritional imbalances \cite{nrc2012nutrient}, \cite{vandehaar2006major}.
+
+    \item \textbf{Mortality and Attrition Tracking:} Quantifies batch biological loss \cite{nrc2012nutrient}:
+    \begin{equation}
+        M_r(T) = \frac{\sum_{t=1}^{T} D_t}{N_0} \times 100\%
+        \label{eq:mortality_rate}
+    \end{equation}
+    where $N_0$ represents the starting population and $D_t$ represents daily deceased individuals. Accurate tracking ensures dynamic recalculation of stocking density and feed demand forecasts \cite{nrc2012nutrient}.
+\end{itemize}
+
+\subsection{Compound Feed Inventory and Lot Management}
+\label{subsec:feed_inventory}
+Feed inventory control requires specialized domain logic distinct from standard consumer retail due to organic perishability and packaging formats \cite{lee2021information}, \cite{ jones2010quality}. Feed pellets are vulnerable to moisture absorption, nutritional degradation, and mycotoxin formation over storage durations \cite{jones2010quality}.
+\vspace{0.5cm}
+
+\begin{itemize}
+    \item \textbf{First-In, First-Out (FIFO) Enforcement:} Dispatch algorithms must strictly prioritize warehouse stock based on arrival batches and expiration dates rather than arbitrary picking \cite{jones2010quality}.
+    
+    \item \textbf{Tiered Pricing Structures:} Feed merchants distribute products across diverse client tiers (retail farmers, affiliated commercial farms, and wholesale distribution agents) \cite{kumar2023credit}. Modern pricing engines implement tiered rule sets:
+    \begin{equation}
+        P_{\text{net}} = \sum_{i=1}^{m} Q_i \cdot \Big(P_{\text{base}, i} \cdot (1 - \delta_{\text{tier}}) - \Delta_{\text{volume}}(Q_i)\Big)
+        \label{eq:tiered_pricing}
+    \end{equation}
+    where $\delta_{\text{tier}}$ represents contractual class discounts and $\Delta_{\text{volume}}(Q_i)$ evaluates piecewise volume-tier incentives \cite{kumar2023credit}.
+\end{itemize}
+
+\subsection{Credit-Based Commercial Trade and Debt Settlement}
+\label{subsec:credit_trade}
+In traditional livestock supply chains, smallholder farmers operate on extended credit cycles \cite{kumar2023credit}, \cite{worldbank2021future}. Due to restricted access to formal banking capital, farmers acquire compound feed on credit throughout the 4 to 5-month rearing period, deferring balance settlement until pigs are weighed and sold to abattoirs \cite{kumar2023credit}.
+\vspace{0.5cm}
+
+\noindent
+This commercial reality requires a debt management state machine \cite{kumar2023credit}:
+\vspace{0.5cm}
+
+\begin{itemize}
+    \item \textbf{Continuous Debt Recalculation:} The rolling customer balance $L_u(t)$ for client $u$ at step $t$ is expressed as:
+    \begin{equation}
+        L_u(t) = L_u(t-1) + C_{\text{invoice}}(t) - S_{\text{settlement}}(t)
+        \label{eq:debt_recalculation}
+    \end{equation}
+    where $C_{\text{invoice}}(t)$ represents newly issued credit sales orders and $S_{\text{settlement}}(t)$ represents validated partial or lump-sum repayments \cite{kumar2023credit}.
+    
+    \item \textbf{Credit Ceiling Enforcement:} To mitigate bad-debt exposure, newly initiated commercial orders are verified against an authorized credit threshold $\theta_u$:
+    \begin{equation}
+        \text{Authorize}(t) = \begin{cases} 
+            \text{True}, & \text{if } L_u(t-1) + C_{\text{invoice}}(t) \le \theta_u \\
+            \text{False}, & \text{otherwise}
+        \end{cases}
+        \label{eq:credit_ceiling}
+    \end{equation}
+\end{itemize}

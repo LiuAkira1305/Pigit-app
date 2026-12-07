@@ -1,0 +1,29 @@
+\section{Frontend Technologies}
+\label{sec:tech_frontend}
+
+Selecting an appropriate client-side technology stack is critical for Pigit because the platform must simultaneously serve high-density financial workspaces on desktop monitors (for the Administrator and Store Staff) and lightweight, touch-friendly mobile forms over rural 4G networks (for Farm Workers, Independent Shippers, and Customers). Table~\ref{tab:frontend_comparison} evaluates three leading Single Page Application (SPA) frameworks.
+
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.25}
+\begin{xltabular}{\textwidth}{|L{2.5cm}|Y|Y|Y|}
+\caption{Comparison of candidate frontend web frameworks} \label{tab:frontend_comparison} \\
+\hline
+\textbf{Criteria} & \textbf{React} & \textbf{Angular} & \textbf{Vue.js} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Criteria} & \textbf{React} & \textbf{Angular} & \textbf{Vue.js} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+\textbf{Advantages} & Declarative component model with Virtual DOM reconciliation, minimal core runtime, vast ecosystem for routing (\texttt{react-\allowbreak router-\allowbreak dom}) and localization (\texttt{i18next}), and strong state reactivity for interactive POS carts and data tables \cite{frontend_frameworks_docs}. & Opinionated full-featured framework with built-in dependency injection, routing, form validation, and strict TypeScript architecture suitable for large corporate teams \cite{frontend_frameworks_docs}. & Approachable single-file component syntax, gentle learning curve, reactive templates, and concise official state/routing libraries for rapid prototyping \cite{frontend_frameworks_docs}. \\ \hline
+\textbf{Disadvantages} & Unopinionated core requires selecting companion libraries for routing, styling, and internationalization \cite{frontend_frameworks_docs}. & Larger initial bundle footprint, steeper learning curve (RxJS, decorators), and heavier boilerplate for focused SME platforms \cite{frontend_frameworks_docs}. & Smaller enterprise component ecosystem compared with React when building complex custom workspace shells and drag-and-drop visualizers \cite{frontend_frameworks_docs}. \\ \hline
+\end{xltabular}
+}
+
+\noindent \textbf{Justification of Selection:} \textbf{React (v18.2)} paired with \textbf{Vite (v5.2)} \cite{vitejs_docs} and \textbf{Tailwind CSS (v3.4)} \cite{tailwind_docs} is selected for the Pigit frontend. React's component composition allows Pigit to share a unified authentication and API layer while rendering distinct role-adaptive layouts---ranging from the dual-sidebar accounting console (\texttt{AdminLayout}) and drag-and-drop barn topology visualizer to simplified mobile Proof-of-Delivery checklists. Vite provides near-instantaneous Hot Module Replacement (HMR) during development and produces tree-shaken ES-module bundles that satisfy the sub-2-second initial load requirement (\texttt{NFR-04}) on mobile connections. Finally, Tailwind CSS enforces consistent semantic color tokens and touch target dimensions without runtime CSS-in-JS overhead, while \textbf{i18next} supports seamless Vietnamese/English switching alongside rural Lunar--Solar date badges.

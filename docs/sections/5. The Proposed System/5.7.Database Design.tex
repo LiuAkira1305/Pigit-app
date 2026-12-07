@@ -1,0 +1,91 @@
+\section{Database Design}
+\label{sec:database_design}
+
+To guarantee absolute financial accuracy, traceability of livestock batches, and resistance against unauthorized record tampering, the persistence architecture of Pigit is designed around a strictly normalized relational schema in \textbf{MySQL 8.0+ (InnoDB)}. This section presents both the conceptual Extended Entity-Relationship ((E)-ERD) model and the logical/physical schema realization defined in \texttt{Pigit\_\allowbreak database\_\allowbreak schema\_\allowbreak v1.sql}.
+
+\subsection{Conceptual (E)-ERD Design}
+\label{subsec:eerd_design}
+
+Figure~\ref{fig:erd_overall} illustrates the complete Extended Entity-Relationship Diagram ((E)-ERD) of the Pigit system. Key conceptual modeling decisions include:
+
+\begin{itemize}
+    \item \textbf{Multi-Tier User Specialization Hierarchy:} At the upper-right of the diagram, the supertype \texttt{Users} participates in a disjoint (\texttt{d}) specialization across five operational roles: \texttt{Admin} ($0..1$ singleton), \texttt{Senior\allowbreak Staff} ($0..1$ singleton), general \texttt{Staff}, \texttt{Shipper}, and \texttt{Customers}. Operational \texttt{Staff} further branches into an overlapping (\texttt{o}) specialization between storefront \texttt{Company\allowbreak Staff} and barn-floor \texttt{Farm\allowbreak Staff}, allowing hybrid labor allocation across facilities via the \texttt{works\_at} ($M:N$) relationship with \texttt{Farms}.
+    \item \textbf{Decoupled Debtor Identity (\texttt{Customers} vs.\ \texttt{Users}):} Because rural livestock farmers frequently place feed orders via telephone before ever registering a digital account, \texttt{Customers} is modeled as an independent business entity with an optional ($0..1$) \texttt{is} linkage to \texttt{Users}. This enables storefront clerks to record phone orders and track credit balances immediately while seamlessly activating self-service portal access later.
+    \item \textbf{Recursive Compensating Relationship on \texttt{Main\_ledgers}:} Rather than allowing destructive edits, \texttt{Main\_\allowbreak ledgers} incorporates a unary $1:N$ recursive relationship (\texttt{adjusts}: \texttt{root\_\allowbreak record} $\rightarrow$ \texttt{edit\_\allowbreak records}) alongside optional provenance links to \texttt{Draft\_\allowbreak ledgers} (\texttt{approved\_\allowbreak into}) and \texttt{Orders} (\texttt{posted\_to}).
+    \item \textbf{Two-Level Swine Herd Allocation:} Imported piglet consignments (\texttt{Pig\_\allowbreak import\_\allowbreak batches}) are separated from pen-level rearing cohorts (\texttt{Pig\_\allowbreak batch\_\allowbreak allocations}), allowing a single 100-piglet purchase to be distributed across multiple physical \texttt{Pens} while tracking feed intake (\texttt{Feed\_\allowbreak usages}), disease logs (\texttt{Pig\_\allowbreak health\_\allowbreak reports}), mortality (\texttt{Pig\_\allowbreak deaths}), and slaughter revenue (\texttt{Pig\_sales}) per pen.
+\end{itemize}
+
+\begin{sidewaysfigure}
+    \centering
+    \includegraphics[width=19.2cm, height=12.8cm, keepaspectratio]{images/erd/erd_overall.png}
+    \caption{Conceptual Extended Entity-Relationship Diagram ((E)-ERD) of the Pigit platform.}
+    \label{fig:erd_overall}
+\end{sidewaysfigure}
+\FloatBarrier
+
+\subsection{Logical and Physical Database Design}
+\label{subsec:physical_db_design}
+
+The conceptual model is normalized to Third Normal Form (3NF) across \textbf{25 InnoDB tables} partitioned into eight functional groups, complemented by \textbf{9 derived SQL Views} and \textbf{10 procedural immutability triggers}. Table~\ref{tab:db_tables_catalog} summarizes all physical tables and their primary constraints.
+
+{\small\linespread{1.14}\selectfont
+\renewcommand{\arraystretch}{1.22}
+\begin{xltabular}{\textwidth}{|L{3.95cm}|L{2.75cm}|Y|}
+\caption{Physical MySQL 8.0 table catalog across Pigit operational domains} \label{tab:db_tables_catalog} \\
+\hline
+\textbf{Table Name} & \textbf{Domain Group} & \textbf{Primary Key, Core Attributes \& Physical Constraints} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Table Name} & \textbf{Domain Group} & \textbf{Primary Key, Core Attributes \& Physical Constraints} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+\texttt{roles} & 1. Identity \& RBAC & \texttt{PK(role\_id)}; stores the 6 canonical role codes (\texttt{ADMIN}, \texttt{SENIOR\_\allowbreak STAFF}, \texttt{COMPANY\_\allowbreak STAFF}, \texttt{FARM\_\allowbreak STAFF}, \texttt{CUSTOMER}, \texttt{SHIPPER}). \\ \hline
+\texttt{users} & 1. Identity \& RBAC & \texttt{PK(user\_id)}, \texttt{UQ(phone)}; BCrypt \texttt{password\_\allowbreak hash}, lockout counters, MFA secret, and stored generated \texttt{single\_\allowbreak role\_key} enforcing at most one \texttt{ADMIN} and one \texttt{SENIOR\_\allowbreak STAFF}. \\ \hline
+\texttt{customers} & 1. Identity \& RBAC & \texttt{PK(customer\_id)}, optional \texttt{UQ(user\_id)}; debtor contact info, loyalty \texttt{tier}, and \texttt{BIGINT} \texttt{credit\_\allowbreak limit} ($\theta_u$). \\ \hline
+\texttt{farms} & 1. Identity \& RBAC & \texttt{PK(farm\_id)}, \texttt{UQ(farm\_name)}; master registry of swine farm facilities. \\ \hline
+\texttt{employee\_\allowbreak farms} & 1. Identity \& RBAC & Composite \texttt{PK(user\_id, farm\_id)}; scopes \texttt{FARM\_\allowbreak STAFF} access and drives proportional farm labor P\&L allocation. \\ \hline
+\texttt{categories} & 2. Warehouse \& FIFO & \texttt{PK(category\_id)}; compound feed classifications (piglet starter, grower, sow, concentrate). \\ \hline
+\texttt{suppliers} & 2. Warehouse \& FIFO & \texttt{PK(supplier\_id)}; industrial feed manufacturers (C.P., Cargill, De Heus, Masan Anco). \\ \hline
+\texttt{products} & 2. Warehouse \& FIFO & \texttt{PK(product\_id)}, \texttt{UQ(product\_\allowbreak code)}; bag weight (\texttt{DECIMAL(8,2)}), \texttt{BIGINT} import/sale prices, \texttt{min\_\allowbreak stock\_\allowbreak alert}, soft-delete flags, and \texttt{chk\_\allowbreak products\_\allowbreak prices}. \\ \hline
+\texttt{import\_\allowbreak batches} & 2. Warehouse \& FIFO & \texttt{PK(batch\_id)}; header metadata for supplier consignment receipts. \\ \hline
+\texttt{import\_\allowbreak details} & 2. Warehouse \& FIFO & \texttt{PK(detail\_id)}; lot-level intake quantities, snapshot \texttt{unit\_cost}, \texttt{destination\_\allowbreak farm\_id} (\texttt{NULL} = home store), and \texttt{STORED} generated \texttt{expiry\_date} (\texttt{+2 MONTH}). \\ \hline
+\texttt{stock\_\allowbreak movements} & 2. Warehouse \& FIFO & \texttt{PK(movement\_id)}; append-only inventory ledger recording signed \texttt{qty\_change} across \texttt{IMPORT}, \texttt{SALE}, \texttt{FEED\_\allowbreak ISSUE}, \texttt{TRANSFER\_\allowbreak IN/OUT}, and \texttt{ADJUSTMENT} with cross-FK \texttt{chk\_sm\_refs}. \\ \hline
+\texttt{inventories} & 2. Warehouse \& FIFO & \texttt{PK(inventory\_id)}, \texttt{UQ(product\_id, \allowbreak location\_key)}; non-negative stock cache (\texttt{chk\_inv\_qty}) with optimistic concurrency column \texttt{version}. \\ \hline
+\texttt{trips} & 3. Logistics & \texttt{PK(trip\_id)}, \texttt{UQ(trip\_code)}; assigned \texttt{shipper\_id}, \texttt{trip\_status} (\texttt{ACTIVE}, \texttt{COMPLETED\_\allowbreak LOCKED}), per-trip \texttt{payment\_\allowbreak amount}, and payout audit fields. \\ \hline
+\texttt{trip\_stops} & 3. Logistics & \texttt{PK(stop\_id)}, \texttt{UQ(trip\_id, \allowbreak order\_id)}; ordered delivery stops, \texttt{stop\_status}, \texttt{delivered\_at}, and \texttt{chk\_\allowbreak stops\_fail} requiring non-empty \texttt{fail\_reason} on failed stops. \\ \hline
+\texttt{orders} & 4. Commercial Orders & \texttt{PK(order\_id)}; \texttt{order\_source} (\texttt{PHONE}, \texttt{APP}), 7-state \texttt{order\_status}, \texttt{payment\_\allowbreak status}, \texttt{BIGINT} \texttt{total\_amount}, and \texttt{chk\_\allowbreak orders\_\allowbreak confirm}. \\ \hline
+\texttt{order\_\allowbreak details} & 4. Commercial Orders & \texttt{PK(order\_\allowbreak detail\_id)}, \texttt{UQ(order\_id, \allowbreak product\_id)}; \texttt{ordered\_qty}, actual \texttt{delivered\_qty}, and immutable snapshot \texttt{unit\_price}. \\ \hline
+\texttt{draft\_\allowbreak ledgers} & 5. Dual-Ledger & \texttt{PK(draft\_id)}; staged \texttt{DEBT}/\texttt{PAYMENT} entries (\texttt{PENDING}, \texttt{CONFIRMED}, \texttt{ADJUSTED}, \texttt{CANCELLED}); locked by trigger once processed. \\ \hline
+\texttt{main\_\allowbreak ledgers} & 5. Dual-Ledger & \texttt{PK(ledger\_id)}, \texttt{UQ(draft\_id)}, \texttt{UQ(order\_id)}; strictly append-only financial journal with 5-way provenance constraint \texttt{chk\_ml\_source} and recursive \texttt{adjusts\_\allowbreak ledger\_id}. \\ \hline
+\texttt{ledger\_\allowbreak audit\_logs} & 5. Dual-Ledger & \texttt{PK(log\_id)}; append-only before/after variance log (\texttt{old\_amount}, \texttt{new\_amount}) for all administrative ledger actions. \\ \hline
+\texttt{pens} & 6. Swine Farm & \texttt{PK(pen\_id)}, \texttt{UQ(farm\_id, \allowbreak pen\_name)}; physical housing pens within each farm. \\ \hline
+\texttt{pig\_import\_\allowbreak batches} & 6. Swine Farm & \texttt{PK(import\_\allowbreak batch\_id)}, \texttt{UQ(batch\_code)}; piglet purchase cost, total headcount, and \texttt{STORED} generated \texttt{expected\_\allowbreak export\_date} (\texttt{+120 DAY}). \\ \hline
+\texttt{pig\_batch\_\allowbreak allocations} & 6. Swine Farm & \texttt{PK(allocation\_id)}; distributes imported piglets into specific pens, maintaining \texttt{initial\_qty}, \texttt{current\_qty}, and \texttt{RAISING}/\texttt{CLOSED} status. \\ \hline
+\texttt{pig\_health\_\allowbreak reports} & 6. Swine Farm & \texttt{PK(health\_id)}; clinical sick headcounts, symptoms, \texttt{NEEDS\_\allowbreak RESOLUTION}/\allowbreak \texttt{RESOLVED} state, and veterinary \texttt{treatment\_\allowbreak cost}. \\ \hline
+\texttt{pig\_deaths} & 6. Swine Farm & \texttt{PK(death\_id)}; pen-level mortality events and causes used to compute attrition $M_r(T)$. \\ \hline
+\texttt{pig\_sales} & 6. Swine Farm & \texttt{PK(sale\_id)}; harvest quantities, live biomass (\texttt{total\_\allowbreak weight\_kg}), and \texttt{BIGINT} \texttt{total\_revenue}. \\ \hline
+\texttt{feed\_usages} & 6. Swine Farm & \texttt{PK(usage\_id)}; daily pen feeding logs linking \texttt{allocation\_id} to warehouse products or external feed with snapshot \texttt{unit\_cost}. \\ \hline
+\texttt{salary\_\allowbreak configs} & 7. HR \& Payroll & \texttt{PK(config\_id)}, \texttt{UQ(user\_id, \allowbreak effective\_from)}; temporal \texttt{FIXED\_DAILY} or \texttt{HOURLY} wage rates and overtime multipliers ($1.50\times$). \\ \hline
+\texttt{timesheets} & 7. HR \& Payroll & \texttt{PK(timesheet\_id)}, \texttt{UQ(user\_id, \allowbreak work\_date)}; morning/afternoon shift flags, \texttt{hours\_worked}, \texttt{overtime\_\allowbreak hours}, and optional \texttt{farm\_id}. \\ \hline
+\texttt{payrolls} & 7. HR \& Payroll & \texttt{PK(payroll\_id)}, \texttt{UQ(user\_id, \allowbreak pay\_year, \allowbreak pay\_month)}; snapshot attendance totals, \texttt{calculated\_\allowbreak amount}, \texttt{adjustment\_\allowbreak amount}, \texttt{STORED} \texttt{final\_amount}, and \texttt{DRAFT}/\texttt{FINALIZED} lock. \\ \hline
+\texttt{notifications} & 8. Alerts \& Audit & \texttt{PK(notification\_id)}; polymorphic operational alerts (\texttt{PIG\_SICK}, \texttt{DELIVERY\_\allowbreak MISMATCH}, \texttt{ORDER\_\allowbreak AWAITING\_\allowbreak CONFIRM}, \texttt{LOW\_STOCK}, \texttt{NEAR\_EXPIRY}). \\ \hline
+\texttt{audit\_logs} & 8. Alerts \& Audit & \texttt{PK(audit\_id)}; system-wide security trail capturing actor \texttt{user\_id}, action, target table/record, JSON diffs, and client IP address. \\ \hline
+\end{xltabular}
+}
+
+\noindent \textbf{Derived Analytical SQL Views:} To prevent data drift from manually maintained summary columns, all financial and operational aggregates are computed dynamically through nine SQL Views:
+\begin{enumerate}
+    \item \texttt{v\_customer\_\allowbreak balances}: Computes live \texttt{current\_debt} ($\sum \text{DEBT} - \sum \text{PAYMENT}$ including compensating adjustments) alongside cash \texttt{total\_paid} (excluding \texttt{ADMIN\_\allowbreak ADJUSTMENT} entries).
+    \item \texttt{v\_customer\_\allowbreak purchases}: Aggregates cumulative delivered bags and tonnage per customer and feed SKU across fulfilled orders.
+    \item \texttt{v\_stock\_\allowbreak balances} \& \texttt{v\_lot\_\allowbreak balances}: Reconstruct ground-truth stock per warehouse/farm and remaining bags per \texttt{import\_\allowbreak details} lot directly from \texttt{stock\_\allowbreak movements}.
+    \item \texttt{v\_expiring\_\allowbreak lots} \& \texttt{v\_low\_\allowbreak stock}: Surface feed lots expiring within 30 days and products whose central store balance falls at or below \texttt{min\_\allowbreak stock\_\allowbreak alert}.
+    \item \texttt{v\_pig\_\allowbreak allocation\_\allowbreak stats}: Cross-verifies cached \texttt{current\_qty} against the exact balance \texttt{initial\_qty} $-$ $\sum$\,\texttt{dead\_qty} $-$ $\sum$\,\texttt{sold\_qty} per pen allocation.
+    \item \texttt{v\_allocation\_\allowbreak costs} \& \texttt{v\_farm\_\allowbreak labor\_cost}: Calculate pen-level revenue, pro-rata piglet seed cost, cumulative feed cost, veterinary medicine cost, and finalized employee wages divided evenly across each worker's assigned farms in \texttt{employee\_\allowbreak farms}.
+\end{enumerate}

@@ -1,0 +1,72 @@
+\section{Achievements}
+\label{sec:achievements}
+
+This capstone project successfully analyzed, designed, and implemented \textbf{Pigit}, an integrated Management Information System and mini-ERP tailored to family-owned animal feed dealerships and multi-barn swine farms in Vietnam. Key engineering and operational outcomes include:
+
+\begin{itemize}
+    \item \textbf{End-to-End Digitization of Four Core Agribusiness Modules:} Unified commercial feed sales, FIFO lot inventory, multi-barn swine rearing, independent truck logistics, and dynamic workforce payroll into a single coherent platform comprising \textbf{17 React SPA operational screens}, \textbf{46 Spring Boot RESTful endpoints}, and \textbf{25 MySQL 8.0 InnoDB tables}.
+    \item \textbf{Tamper-Resistant Dual-Ledger Accounting:} Replaced error-prone handwritten draft and main notebooks with a two-stage digital workflow (\texttt{draft\_ledgers} $\rightarrow$ \texttt{main\_ledgers}) backed by Static Separation of Duties (SSoD), 64-bit integer VND precision, 9 real-time SQL analytical views, and 10 database-level \texttt{SIGNAL SQLSTATE '45000'} immutability triggers.
+    \item \textbf{Granular Multi-Persona RBAC and Field-Ready UX:} Engineered a six-role physical authorization model (\texttt{ADMIN}, \texttt{SENIOR\_STAFF}, \texttt{COMPANY\_STAFF}, \texttt{FARM\_STAFF}, \texttt{SHIPPER}, \texttt{CUSTOMER}) with dual-channel JWT security, brute-force lockouts, IDOR customer portal isolation, bilingual (VI/EN) localization, and synchronized Lunar--Solar calendar displays.
+\end{itemize}
+
+\vspace{0.3cm}
+\noindent Tables~\ref{tab:ach_admin} through~\ref{tab:ach_shipper_customer} summarize the completion traceability across all 29 functional requirements defined in Chapter~5.
+
+\begin{xltabular}{\textwidth}{|l|X|c|}
+\caption{Completion status of functional requirements for Administrator and Staff users} \label{tab:ach_admin} \\
+\hline
+\textbf{ID} & \textbf{Requirement Summary} & \textbf{Finished} \\ \hline
+\endfirsthead
+\hline
+\textbf{ID} & \textbf{Requirement Summary} & \textbf{Finished} \\ \hline
+\endhead
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+FR-ADM-01 & Secure login, lockout protection, RBAC verification, and audit trail logging & X \\ \hline
+FR-ADM-02 & Review Draft Ledger and commit/adjust records into immutable Main Ledger & X \\ \hline
+FR-ADM-03 & Configure customer credit ceilings ($\theta_u$), view 4-bucket debt aging, and settle debt & X \\ \hline
+FR-ADM-04 & Manage compound feed product master catalog, pricing, and stock alerts & X \\ \hline
+FR-ADM-05 & Manage barn facilities, monitor swine batch allocations, and view FCR/ADG/P\&L & X \\ \hline
+FR-ADM-06 & Reconcile delivery quantity mismatches reported by independent shippers & X \\ \hline
+FR-ADM-07 & Provision user accounts, enforce singleton roles, lock/unlock, and reset passwords & X \\ \hline
+FR-ADM-08 & Configure per-trip driver payouts and finalize monthly dynamic payroll runs & X \\ \hline
+FR-ADM-09 & Generate unified customer receivable summaries and per-pen farm profitability & X \\ \hline
+FR-STF-01 & Authenticate with RBAC credentials into storefront and warehouse workspaces & X \\ \hline
+FR-STF-02 & Stage provisional credit sales and cash repayments into \texttt{draft\_ledgers} & X \\ \hline
+FR-STF-03 & Query live product stock balances (home vs. farm) and tiered pricing simulator & X \\ \hline
+FR-STF-04 & Record supplier consignment lots (\texttt{import\_details}) with FIFO expiry tracking & X \\ \hline
+FR-STF-05 & Consolidate pending orders into truck trips and assign verified shippers & X \\ \hline
+FR-STF-06 & Record daily morning/afternoon shift attendance and overtime hours & X \\ \hline
+\end{xltabular}
+
+\begin{xltabular}{\textwidth}{|l|X|c|}
+\caption{Completion status of functional requirements for Farm Workers, Shippers, and Customers} \label{tab:ach_shipper_customer} \\
+\hline
+\textbf{ID} & \textbf{Requirement Summary} & \textbf{Finished} \\ \hline
+\endfirsthead
+\hline
+\textbf{ID} & \textbf{Requirement Summary} & \textbf{Finished} \\ \hline
+\endhead
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+FR-WRK-01 & Authenticate into farm-scoped mobile operational interface & X \\ \hline
+FR-WRK-02 & Log daily pen feed bag usage with atomic warehouse/farm stock deduction & X \\ \hline
+FR-WRK-03 & Record swine mortality headcounts and visible clinical disease symptoms & X \\ \hline
+FR-WRK-04 & Trigger immediate \texttt{PIG\_SICK} quarantine notifications to Administrator & X \\ \hline
+FR-WRK-05 & Submit daily shift attendance timestamps via mobile view & X \\ \hline
+FR-SHP-01 & Inspect assigned delivery trip manifests, stop order, and recipient contacts & X \\ \hline
+FR-SHP-02 & Transition stop statuses across \texttt{DELIVERED}, \texttt{MISMATCH\_QTY}, and \texttt{FAILED} & X \\ \hline
+FR-SHP-03 & Confirm full PoD fulfillment triggering automatic Source B Main Ledger post & X \\ \hline
+FR-SHP-04 & Report actual delivered quantities and discrepancy notes on mismatched stops & X \\ \hline
+FR-SHP-05 & View completed trip history and per-trip compensation settlement status & X \\ \hline
+FR-CUS-01 & Authenticate into IDOR-isolated Customer Self-Service Portal & X \\ \hline
+FR-CUS-02 & Track live truck delivery status, trip code, and assigned driver contact & X \\ \hline
+FR-CUS-03 & Inspect historical order manifests and delivered bag counts & X \\ \hline
+FR-CUS-04 & Audit rolling credit utilization ($L_u(t)$ vs. $\theta_u$) and repayment receipts & X \\ \hline
+\end{xltabular}

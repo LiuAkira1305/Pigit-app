@@ -1,0 +1,285 @@
+\section{Use Case Design}
+\subsection{Use case diagram}
+     \begin{figure}[H]
+        \centering
+        \includegraphics[width=1\textwidth]{images/pigit usecase.png}
+        \caption{The system-level usecase overview for Pigit system.}
+        \label{fig:general_usecase}
+    \end{figure}
+
+\subsection{Use Case: Authentication and Access Control}
+% ========================================================
+% 5.4.2 USE CASE: AUTHENTICATION AND ACCESS CONTROL
+% ========================================================
+\begin{xltabular}{\textwidth}{|l|X|}
+% 1. Header trang đầu tiên
+\caption{Use Case Specification: Authentication and Access Control} \label{tab:uc_auth} \\
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo khi bị ngắt trang (không có dòng chú thích)
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endhead
+
+% 3. Footer ở cuối trang trước khi bị ngắt
+\hline
+\endfoot
+
+% 4. Đường kẻ kết thúc ở trang cuối cùng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu bảng
+\textbf{Use Case Name} & Authentication and Access Control \\ \hline
+\textbf{Description} & Users authenticate into the system to acquire role-specific permissions. The module validates credentials, verifies RBAC roles, generates JWT access/refresh tokens, enforces MFA for Administrator accounts, and handles session terminations. \\ \hline
+\textbf{Trigger} & User accesses the login portal or attempts to perform an authenticated operation. \\ \hline
+\textbf{Primary Actor} & Administrator, Staff, Farm Worker, Independent Shipper, Customer \\ \hline
+\textbf{Pre-condition} & User account has been registered and is in an active status. \\ \hline
+\textbf{Post-condition} & User receives short-lived JWT access tokens in memory and an HttpOnly refresh cookie, gaining access to authorized modules. \\ \hline
+\textbf{Normal Flow} & 
+1. The user inputs username/email and password. \newline
+2. The system queries credentials and checks password hash integrity. \newline
+3. The system inspects user role and access tier: \newline
+\quad a. If the user is an Administrator, prompt for TOTP/MFA code. \newline
+\quad b. For other roles (Staff, Worker, Shipper, Customer), bypass MFA. \newline
+4. The system issues signed JWT Access Token and stores Refresh Token in a hardened HttpOnly cookie. \newline
+5. The system redirects the user to their designated dashboard interface. \\ \hline
+\textbf{Alternative Flow} & 
+\textbullet\ \textbf{Password Recovery:} User selects ``Forgot Password'', receives an OTP/reset hash via email, and sets a new password. \newline
+\textbullet\ \textbf{Session Logout:} User clicks ``Logout''; the system revokes the active refresh token and purges the cookie. \\ \hline
+\textbf{Exception Flow} & 
+\textbullet\ If credentials or MFA codes are incorrect, display an authentication error. \newline
+\textbullet\ If failed login attempts reach 5 times consecutively, lock the account temporarily and record a security audit log. \\
+\end{xltabular}
+
+\subsection{Use Case: Sales Order Staging and Dual-Ledger Committal}
+    
+% ========================================================
+% 5.4.3 USE CASE: SALES ORDER STAGING & DUAL-LEDGER
+% ========================================================
+\begin{xltabular}{\textwidth}{|l|X|}
+% 1. Header trang đầu tiên
+\caption{Use Case Specification: Sales Order Staging and Dual-Ledger Committal} \label{tab:uc_commerce} \\
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endhead
+
+% 3. Footer ở cuối trang trước khi ngắt
+\hline
+\endfoot
+
+% 4. Kết thúc bảng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu bảng
+\textbf{Use Case Name} & Sales Order Staging and Dual-Ledger Committal \\ \hline
+\textbf{Description} & Manages the creation of draft animal feed sales orders by staff and the official committal to the immutable Main Ledger by the Administrator. \\ \hline
+\textbf{Trigger} & A customer purchases animal feed at the store counter or places an advance credit order. \\ \hline
+\textbf{Primary Actor} & Staff (Sales Clerk / Warehouse) \\ \hline
+\textbf{Secondary Actor} & Administrator, Customer \\ \hline
+\textbf{Pre-condition} & Staff is authenticated into the POS module; products are active in the product catalog. \\ \hline
+\textbf{Post-condition} & A draft order is staged in the Draft Ledger, or a validated transaction is permanently committed to the immutable Main Ledger. \\ \hline
+\textbf{Normal Flow} & 
+1. Staff selects the customer profile and adds feed products to the shopping basket. \newline
+2. The system checks warehouse inventory lots and displays real-time pricing tiers. \newline
+3. The system validates the customer's rolling debt against their credit ceiling $\theta_u$: \newline
+\quad a. If $L_u(t-1) + C_{invoice}(t) \le \theta_u$, approve the order staging. \newline
+4. Staff records any initial deposit/cash payment and saves the order to the Draft Ledger. \newline
+5. The Administrator inspects pending draft transactions on the management console. \newline
+6. The Administrator verifies order accuracy and commits the transaction into the append-only Main Ledger, permanently deducting stock and updating customer debt. \\ \hline
+\textbf{Alternative Flow} & 
+\textbullet\ \textbf{Delivery-Triggered Committal:} For orders requiring truck delivery, the draft order remains uncommitted until the independent shipper uploads a successful Proof of Delivery (PoD). \\ \hline
+\textbf{Exception Flow} & 
+\textbullet\ \textbf{Credit Limit Exceeded:} If prospective balance exceeds $\theta_u$, the system blocks draft submission and flags the order as requiring explicit Administrator credit override. \newline
+\textbullet\ \textbf{Insufficient Stock:} If inventory is insufficient, the system warns staff and prompts for quantity adjustment. \\
+\end{xltabular}
+
+\subsection{Use Case: Logistics Dispatch and Delivery Exception Reconciliation}
+    
+% ========================================================
+% 5.4.4 USE CASE: LOGISTICS DISPATCH & DELIVERY RECONCILIATION
+% ========================================================
+\begin{xltabular}{\textwidth}{|l|X|}
+% 1. Header trang đầu tiên
+\caption{Use Case Specification: Logistics Dispatch and Delivery Exception Reconciliation} \label{tab:uc_logistics} \\
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endhead
+
+% 3. Footer ở cuối trang trước khi ngắt
+\hline
+\endfoot
+
+% 4. Kết thúc bảng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu bảng
+\textbf{Use Case Name} & Logistics Dispatch and Delivery Exception Reconciliation \\ \hline
+\textbf{Description} & Handles consolidating customer feed orders into vehicle trips, assigning independent shippers, tracking delivery lifecycle progression, and resolving quantity discrepancies. \\ \hline
+\textbf{Trigger} & A batch of pending feed orders requires physical dispatch to satellite farms. \\ \hline
+\textbf{Primary Actor} & Independent Shipper, Staff \\ \hline
+\textbf{Secondary Actor} & Administrator, Customer \\ \hline
+\textbf{Pre-condition} & Orders are validated and staged; independent shipper accounts are active. \\ \hline
+\textbf{Post-condition} & Delivery status is finalized; trip compensation is recorded; discrepancies (if any) are reconciled with compensating ledger entries. \\ \hline
+\textbf{Normal Flow} & 
+1. Staff selects pending fulfillment orders and consolidates them into a vehicle trip manifest. \newline
+2. Staff assigns an available independent shipper to the trip. \newline
+3. The shipper views assigned trip details on their mobile UI and changes status to \textit{Dispatched}. \newline
+4. Upon arriving at the customer farm, the shipper hands over feed bags and acquires the customer signature on the delivery slip. \newline
+5. The shipper captures and uploads a photographic Proof of Delivery (PoD) and sets status to \textit{Delivered}. \newline
+6. The system automatically prompts the draft order to be committed into the Main Ledger and marks the trip eligible for per-trip compensation calculation. \\ \hline
+\textbf{Alternative Flow} & 
+\textbullet\ \textbf{Delivery Mismatch Reported:} If delivered bags do not match the manifest, the shipper selects \textit{Mismatched}, inputs actual received quantities, uploads the marked note, and the invoice is held for Administrator review. \\ \hline
+\textbf{Exception Flow} & 
+\textbullet\ \textbf{Delivery Failure:} If the recipient is unreachable, the shipper sets status to \textit{Failed}; goods return to warehouse stock without ledger balance deductions. \newline
+\textbullet\ \textbf{Discrepancy Resolution:} The Administrator reviews mismatch evidence, updates the invoice quantities, and executes a compensating ledger entry to balance inventory and accounts receivable. \\
+\end{xltabular}
+
+\subsection{Use Case: Farm Operations and Biological Metrics Logging}
+% ========================================================
+% 5.4.5 USE CASE: FARM OPERATIONS & BIOLOGICAL METRICS
+% ========================================================
+\begin{xltabular}{\textwidth}{|l|X|}
+% 1. Header trang đầu tiên
+\caption{Use Case Specification: Farm Operations and Biological Metrics Logging} \label{tab:uc_farm} \\
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endhead
+
+% 3. Footer ở cuối trang trước khi ngắt
+\hline
+\endfoot
+
+% 4. Kết thúc bảng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu bảng
+\textbf{Use Case Name} & Farm Operations and Biological Metrics Logging \\ \hline
+\textbf{Description} & Enables barn workers to record daily feed consumption per pen, log swine mortalities with disease symptoms, and provides zootechnical analytics (FCR, ADG) for the Administrator. \\ \hline
+\textbf{Trigger} & Daily routine feeding, disease monitoring, or batch exit/harvest reconciliation. \\ \hline
+\textbf{Primary Actor} & Farm Worker \\ \hline
+\textbf{Secondary Actor} & Administrator \\ \hline
+\textbf{Pre-condition} & Swine batches are assigned to designated barns and pens. \\ \hline
+\textbf{Post-condition} & Feed usage is deducted from farm storage; mortality records update batch headcounts; biological metrics are recalculated. \\ \hline
+\textbf{Normal Flow} & 
+1. Farm worker accesses pen overview via the mobile interface. \newline
+2. The worker selects a pen and inputs daily feed distribution (bag count and feed formula type). \newline
+3. The system logs feeding data and automatically synchronizes farm storage balances. \newline
+4. If swine death occurs, the worker records deceased headcounts and enters initial observations. \newline
+5. The system calculates updated attrition rates $M_r(T)$ and reduces active batch population. \newline
+6. The Administrator views aggregated reports showing batch Feed Conversion Ratio (FCR) and Average Daily Gain (ADG). \\ \hline
+\textbf{Alternative Flow} & 
+\textbullet\ \textbf{Batch Harvesting \& Economics:} When pigs reach slaughter weight, the Administrator records final market biomass $W_{final}$, computes lifetime FCR, and calculates net batch profitability. \\ \hline
+\textbf{Exception Flow} & 
+\textbullet\ \textbf{Clinical Disease Outbreak:} When sudden mortality spikes or severe symptoms are logged, the system triggers an immediate Quarantine Alert badge on the Administrator dashboard. \\
+\end{xltabular}
+
+\subsection{Use Case: Dynamic Payroll Calculation and HR Management}
+    
+% ========================================================
+% 5.4.6 USE CASE: DYNAMIC PAYROLL & HR MANAGEMENT
+% ========================================================
+\begin{xltabular}{\textwidth}{|l|X|}
+% 1. Header trang đầu tiên
+\caption{Use Case Specification: Dynamic Payroll Calculation and HR Management} \label{tab:uc_payroll} \\
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endhead
+
+% 3. Footer ở cuối trang trước khi ngắt
+\hline
+\endfoot
+
+% 4. Kết thúc bảng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu bảng
+\textbf{Use Case Name} & Dynamic Payroll Calculation and HR Management \\ \hline
+\textbf{Description} & Aggregates hourly work shifts for store and farm staff, compiles per-trip delivery allowances for shippers, and authorizes dynamic payroll settlements. \\ \hline
+\textbf{Trigger} & End-of-month payroll cycle or routine shift attendance submission. \\ \hline
+\textbf{Primary Actor} & Administrator \\ \hline
+\textbf{Secondary Actor} & Staff, Farm Worker, Independent Shipper \\ \hline
+\textbf{Pre-condition} & Employees and shippers have recorded attendance check-ins or completed delivery waybills. \\ \hline
+\textbf{Post-condition} & Unified dynamic payroll is finalized, audited, and marked as committed for payout. \\ \hline
+\textbf{Normal Flow} & 
+1. Store staff and barn workers record daily shift check-in and check-out timestamps. \newline
+2. Independent shippers complete assigned trips verified by uploaded PoDs. \newline
+3. The Administrator opens the Dynamic Payroll Module and triggers calculation. \newline
+4. The system aggregates standard hourly wages, base salaries, and overtime hours for staff and workers. \newline
+5. The system aggregates trip compensations for each shipper based on daily per-trip rates set by the Administrator. \newline
+6. The Administrator reviews computed payslips, adjusts deductions/bonuses, and authorizes the final payroll run. \\ \hline
+\textbf{Alternative Flow} & 
+\textbullet\ \textbf{Driver Trip Rate Adjustment:} The Administrator adjusts the baseline payment rate for specific delivery routes prior to running final payroll calculations. \\ \hline
+\textbf{Exception Flow} & 
+\textbullet\ \textbf{Timekeeping Anomaly:} If missing shift checkout stamps or unverified trips exist, the system flags the records for manual Administrator inspection before payroll committal. \\
+\end{xltabular}
+
+\subsection{Use Case: Customer Order and Debt Statement Inspection}
+    
+% ========================================================
+% 5.4.7 USE CASE: CUSTOMER ORDER & DEBT INSPECTION
+% ========================================================
+\begin{xltabular}{\textwidth}{|l|X|}
+% 1. Header trang đầu tiên
+\caption{Use Case Specification: Customer Order and Debt Statement Inspection} \label{tab:uc_customer} \\
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo
+\hline
+\textbf{Field} & \textbf{Specification Details} \\ \hline
+\endhead
+
+% 3. Footer ở cuối trang trước khi ngắt
+\hline
+\endfoot
+
+% 4. Kết thúc bảng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu bảng
+\textbf{Use Case Name} & Customer Order and Debt Statement Inspection \\ \hline
+\textbf{Description} & Provides authenticated agricultural customers with a self-service view to track feed deliveries in real-time, view historical invoices, and inspect personal debt balances. \\ \hline
+\textbf{Trigger} & Customer accesses the self-service web/mobile portal. \\ \hline
+\textbf{Primary Actor} & Customer \\ \hline
+\textbf{Pre-condition} & Customer account is provisioned with a linked debtor ledger account. \\ \hline
+\textbf{Post-condition} & Customer obtains transparent, read-only information regarding orders, deliveries, and debt aging. \\ \hline
+\textbf{Normal Flow} & 
+1. Customer authenticates into the self-service portal. \newline
+2. Customer selects the \textit{Delivery Tracking} tab to view pending feed shipments, dispatched driver name, vehicle info, and transit status. \newline
+3. Customer navigates to the \textit{Debt \& Invoices} section. \newline
+4. The system retrieves and presents historical sales invoices, partial debt settlements, and current outstanding credit balance. \newline
+5. Customer downloads itemized invoice statements and payment receipts for personal accounting. \\ \hline
+\textbf{Alternative Flow} & 
+\textbullet\ \textbf{View Proof of Delivery:} Customer opens a completed order to inspect the uploaded delivery slip image to verify quantities received on-site. \\ \hline
+\textbf{Exception Flow} & 
+\textbullet\ If the customer account has no active orders or is flagged as inactive, the system displays an informational empty state with contact hotlines to the store Administrator. \\
+\end{xltabular}

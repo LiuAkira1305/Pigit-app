@@ -1,0 +1,70 @@
+\section{Frontend Implementation}
+\label{sec:frontend_implementation}
+
+\subsection{Development Environment and Technologies}
+
+The Pigit frontend is engineered as a responsive Single Page Application (SPA) tailored for both desktop office workstations and rural mobile devices:
+
+\begin{itemize}
+    \item \textbf{React (v18.2.0) \& React DOM:} Component-driven declarative UI library utilizing hooks (\texttt{useState}, \texttt{useEffect}, \texttt{useMemo}) for reactive state reconciliation across complex financial tables, POS carts, and interactive barn visualizers.
+
+    \item \textbf{Vite (v5.2.0):} Modern ES-module build toolchain providing instantaneous Hot Module Replacement (HMR) during development and Rollup-based tree-shaking for compact production bundles over 4G mobile networks.
+
+    \item \textbf{React Router DOM (v7.18.4):} Client-side routing engine managing nested layout outlets (\texttt{/admin/*}) and declarative role-based route protection without full-page browser reloads.
+
+    \item \textbf{Tailwind CSS (v3.4.4) \& Lucide React:} Utility-first styling framework paired with PostCSS, Autoprefixer, and custom agricultural emerald design tokens, complemented by lightweight scalable SVG iconography from Lucide React (avoiding unstandardized emoji glyphs).
+
+    \item \textbf{i18next \& react-i18next:} Internationalization infrastructure supporting real-time bilingual switching (Vietnamese / English) alongside custom Lunar--Solar (\textit{Âm lịch -- Dương lịch}) date formatting utilities.
+\end{itemize}
+
+\subsection{Project Architecture}
+The frontend source tree organizes reusable layout shells, centralized API communication, and role-partitioned operational views into a maintainable structure, as shown in Figure~\ref{fig:frontend-architecture}.
+
+\begin{lstlisting}[numbers=none, frame=single, basicstyle=\footnotesize\ttfamily, breaklines=true]
+frontend/
+|-- public/                          # Brand logos and static assets (Pigit_full.png, ...)
+|-- src/
+|   |-- assets/fonts/                # Brand display fonts
+|   |-- components/
+|   |   |-- common/
+|   |   |   |-- AnimatedIcon.jsx     # Accessible vector UI micro-interactions
+|   |   |   `-- ProtectedRoute.jsx   # Client-side RBAC route guard wrapper
+|   |   |-- layouts/
+|   |   |   |-- AdminLayout.jsx      # Adaptive desktop/mobile workspace shell
+|   |   |   |-- PrimarySidebar.jsx   # 78px domain switcher rail
+|   |   |   |-- SubSidebar.jsx       # 245px contextual sub-navigation & KPI rail
+|   |   |   `-- Header.jsx           # Top bar: Lunar-Solar badge & Notification Center
+|   |   `-- LanguageSwitcher.jsx     # Instant VI/EN locale toggle
+|   |-- pages/                       # 17 domain-specific operational screens
+|   |   |-- LoginPage.jsx, RegisterPage.jsx, ForgotPasswordPage.jsx
+|   |   |-- DashboardPage.jsx, MenuPage.jsx, SettingsPage.jsx
+|   |   |-- PosDraftOrderPage.jsx    # POS staging & credit ceiling validator
+|   |   |-- DraftLedgerPage.jsx      # Draft approval & immutable Main Ledger console
+|   |   |-- DebtAndFinancePage.jsx   # 4-bucket debt aging & farm P&L analytics
+|   |   |-- CustomerPage.jsx         # Debtor directory & credit limit management
+|   |   |-- InventoryAndProductPage.jsx # FIFO lot balances, intake & transfer
+|   |   |-- FarmPage.jsx             # Drag-and-drop biosecurity barn visualizer
+|   |   |-- FarmOperationsPage.jsx   # FCR/ADG bio-metrics & worker mobile logging
+|   |   |-- LogisticsDeliveryPage.jsx # Trip consolidation & Shipper mobile PoD app
+|   |   |-- HrAndPayrollPage.jsx     # Shift timesheets, dynamic payroll & trip pay
+|   |   `-- CustomerPortalPage.jsx   # Read-only self-service customer portal
+|   |-- services/
+|   |   `-- api.js                   # Fetch wrapper, JWT storage & ROLE_ROUTES map
+|   |-- i18n.js                      # Bilingual translation dictionaries
+|   |-- App.jsx                      # Nested router configuration & role guards
+|   `-- main.jsx                     # SPA bootstrap entry point
+|-- package.json                     # Dependencies and Vite scripts
+|-- tailwind.config.js               # Design tokens & responsive breakpoints
+`-- vite.config.js                   # Bundler & dev-server configuration
+\end{lstlisting}
+\captionof{figure}{Frontend Project Architecture Directory Structure}
+\label{fig:frontend-architecture}
+
+\subsection{Core Frontend Mechanisms}
+\begin{itemize}
+    \item \textbf{Declarative Role-Based Route Guarding (\texttt{ProtectedRoute.jsx} \& \texttt{ROLE\_ROUTES}):} Every nested route inside \texttt{App.jsx} specifies an explicit \texttt{allowedRoles} array mapped to the six physical role codes (\texttt{ADMIN}, \texttt{SENIOR\_STAFF}, \texttt{COMPANY\_STAFF}, \texttt{FARM\_STAFF}, \texttt{SHIPPER}, \texttt{CUSTOMER}). Upon login, \texttt{AuthController} returns a role-specific \texttt{defaultRoute} (e.g., \texttt{/admin/pos} for Store Staff, \texttt{/admin/farm-ops} for Farm Workers, \texttt{/admin/delivery} for Shippers, and \texttt{/admin/portal} for Customers), immediately routing each persona into their dedicated interface while blocking unauthorized URL navigation.
+
+    \item \textbf{Centralized Dual-Channel API Client (\texttt{services/api.js}):} All asynchronous backend communication flows through \texttt{apiFetch()}, which attaches the signed \texttt{Authorization: Bearer <token>} header alongside \texttt{credentials: 'include'} so that the browser simultaneously transmits the hardened \texttt{HttpOnly} cookie (\texttt{pigit\_token}). If any endpoint returns \texttt{HTTP 401}, the client automatically purges stale session state and redirects cleanly to \texttt{/login}.
+
+    \item \textbf{Adaptive Cross-Device Ergonomics:} Desktop views (\texttt{AdminLayout}) render high-density master--detail tables, live credit-utilization bars, and side-by-side audit inspectors for Administrators and Store Staff, whereas field-facing views (\texttt{FarmOperationsPage}, \texttt{LogisticsDeliveryPage}) provide single-column, large-touch-target mobile layouts for barn workers and truck drivers.
+\end{itemize}

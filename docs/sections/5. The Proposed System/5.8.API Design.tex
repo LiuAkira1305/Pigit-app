@@ -1,0 +1,89 @@
+\section{API Design}
+\label{sec:api_design}
+
+The Pigit backend exposes a cohesive suite of stateless \textbf{RESTful JSON APIs} under the \texttt{/api} namespace, documented interactively via Springdoc OpenAPI 3 (\texttt{/swagger-ui/\allowbreak index.html}). All mutating endpoints enforce JSON schema validation, method-level Spring Security \texttt{@PreAuthorize} guards, and atomic \texttt{@Transactional} execution, while \texttt{Global\allowbreak Exception\allowbreak Handler} normalizes domain violations into deterministic HTTP status codes (\texttt{400 Bad Request} for validation failures, \texttt{401 Unauthorized} for expired/invalid credentials, \texttt{403 Forbidden} for RBAC/SSoD breaches, \texttt{409 Conflict} for duplicate or locked state transitions, and \texttt{423 Locked} for brute-force lockouts).
+
+\vspace{0.3cm}
+\noindent Table~\ref{tab:api_contracts} specifies all \textbf{46 RESTful endpoints} implemented across the nine Spring Boot controllers, grouped by functional domain.
+
+{\footnotesize\linespread{1.12}\selectfont
+\renewcommand{\arraystretch}{1.22}
+\begin{xltabular}{\textwidth}{|L{1.25cm}|L{4.55cm}|L{2.85cm}|Y|}
+\caption{RESTful API endpoint specification across Pigit backend controllers} \label{tab:api_contracts} \\
+\hline
+\textbf{Method} & \textbf{Endpoint URI} & \textbf{Authorized Roles} & \textbf{Operational Responsibility} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Method} & \textbf{Endpoint URI} & \textbf{Authorized Roles} & \textbf{Operational Responsibility} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{1. Authentication, Session \& Health (\texttt{AuthController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak health} & Public & Verifies service liveness and MySQL JDBC connectivity (\texttt{SELECT 1}). \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak auth/\allowbreak login} & Public & Validates phone/email \& BCrypt password, enforces 5-strike / 15-min lockout, and issues JWT + \texttt{HttpOnly} cookie. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak auth/\allowbreak logout} & Public & Clears the \texttt{pigit\_token} \texttt{HttpOnly} cookie (\texttt{Max-Age=0}). \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak auth/\allowbreak me} & Authenticated & Returns current principal profile, role code, and default landing route. \\ \hline
+\texttt{PUT} & \texttt{/api/\allowbreak auth/\allowbreak profile} & Authenticated & Updates authenticated user's display name and email metadata. \\ \hline
+\texttt{PUT} & \texttt{/api/\allowbreak auth/\allowbreak password} & Authenticated & Verifies current password, rotates BCrypt hash, and logs audit event. \\ \hline
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{2. User Governance \& Notification Center (\texttt{UserController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak users} & \texttt{ADMIN} & Lists all user accounts with role assignments, lock status, and last login. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak users} & \texttt{ADMIN} & Provisions a new user account bound to a validated \texttt{role\_code}. \\ \hline
+\texttt{PATCH} & \texttt{/api/\allowbreak users/\allowbreak \{id\}/\allowbreak toggle-\allowbreak active} & \texttt{ADMIN} & Locks or unlocks a user account (prevents self-lockout of active Admin). \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak users/\allowbreak \{id\}/\allowbreak reset-\allowbreak password} & \texttt{ADMIN} & Resets password hash, clears brute-force lockout counters, and audits action. \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak notifications} & Authenticated & Retrieves latest 25 unread/read operational notifications for current user. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak notifications/\allowbreak read-all} & Authenticated & Marks all unread notifications of the authenticated user as read. \\ \hline
+\texttt{PATCH} & \texttt{/api/\allowbreak notifications/\allowbreak \{id\}/\allowbreak read} & Authenticated & Marks a single notification item as read with UTC timestamp. \\ \hline
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{3. Debtor Directory, Dual-Ledger \& Debt Aging (\texttt{CustomerController}, \texttt{LedgerController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak customers} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{COMPANY} & Lists active customers with live \texttt{v\_customer\_\allowbreak balances}, recent ledgers, and SKU purchase totals. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak customers} & \texttt{ADMIN}, \texttt{SENIOR} & Registers a new wholesale/retail customer profile with credit ceiling $\theta_u$. \\ \hline
+\texttt{PATCH} & \texttt{/api/\allowbreak customers/\allowbreak \{id\}/\allowbreak credit-\allowbreak limit} & \texttt{ADMIN} & Updates authorized customer credit ceiling $\theta_u$ with audit logging. \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak drafts} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{COMPANY} & Lists staged Draft Ledger entries ordered by \texttt{PENDING} priority with live credit context. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak drafts} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{COMPANY} & Stages a provisional \texttt{DEBT} or \texttt{PAYMENT} entry in \texttt{draft\_\allowbreak ledgers} and alerts Admin. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak drafts/\allowbreak \{id\}/\allowbreak confirm} & \texttt{ADMIN} & Approves a pending draft, locking it and committing \texttt{DRAFT\_\allowbreak APPROVED} into \texttt{main\_\allowbreak ledgers}. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak drafts/\allowbreak \{id\}/\allowbreak adjust} & \texttt{ADMIN} & Adjusts draft amount before committing to \texttt{main\_\allowbreak ledgers} and logs before/after delta. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak drafts/\allowbreak \{id\}/\allowbreak cancel} & \texttt{ADMIN} & Cancels an invalid pending draft with mandatory reason without touching \texttt{main\_\allowbreak ledgers}. \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak ledgers} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{COMPANY} & Queries immutable \texttt{main\_\allowbreak ledgers} entries and aggregate receivable/repayment KPIs. \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak ledgers/\allowbreak audit-logs} & \texttt{ADMIN}, \texttt{SENIOR} & Retrieves append-only \texttt{ledger\_\allowbreak audit\_logs} trail for SSoD compliance review. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak ledgers/\allowbreak adjust} & \texttt{ADMIN} & Appends a compensating \texttt{ADMIN\_\allowbreak ADJUSTMENT} entry linked via \texttt{adjusts\_\allowbreak ledger\_id}. \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak debt/\allowbreak summary} & \texttt{ADMIN}, \texttt{SENIOR} & Computes 4-bucket Debt Aging ($0\text{--}30\text{d}$ to $>90\text{d}$) and unified Farm P\&L statements. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak debt/\allowbreak settle} & \texttt{ADMIN} & Posts a direct customer debt repayment (\texttt{ADMIN\_\allowbreak DIRECT}) into \texttt{main\_\allowbreak ledgers}. \\ \hline
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{4. Compound Feed Inventory \& FIFO Lot Control (\texttt{InventoryController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak inventory/\allowbreak overview} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{COMPANY}, \texttt{FARM} & Returns product master stock (home vs.\ farm) and active \texttt{v\_lot\_\allowbreak balances} ordered by FIFO expiry. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak inventory/\allowbreak products} & \texttt{ADMIN}, \texttt{SENIOR} & Adds a new compound feed SKU with bag weight, prices, and low-stock threshold. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak inventory/\allowbreak intake} & \texttt{ADMIN}, \texttt{SENIOR} & Records multi-line supplier consignment intake, \texttt{IMPORT} movements, and lot expiry dates. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak inventory/\allowbreak transfer} & \texttt{ADMIN}, \texttt{SENIOR} & Atomically transfers feed bags from central store (\texttt{TRANSFER\_\allowbreak OUT}) to a farm (\texttt{TRANSFER\_\allowbreak IN}). \\ \hline
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{5. Multi-Stop Logistics \& Delivery Reconciliation (\texttt{LogisticsController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak logistics/\allowbreak overview} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{SHIPPER} & Lists pending fulfillment orders (Staff/Admin) and assigned trip manifests with stop items. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak logistics/\allowbreak orders} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{COMPANY} & Creates a confirmed truck-delivery commercial order with snapshot line-item prices. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak logistics/\allowbreak trips} & \texttt{ADMIN}, \texttt{SENIOR} & Consolidates pending orders into an \texttt{ACTIVE} trip manifest assigned to a verified \texttt{SHIPPER}. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak logistics/\allowbreak stops/\allowbreak \{stopId\}/\allowbreak status} & \texttt{ADMIN}, \texttt{SHIPPER} & Updates stop to \texttt{DELIVERED} (triggering stock deduction \& Source B ledger post), \texttt{MISMATCH\_\allowbreak QTY}, or \texttt{FAILED}. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak logistics/\allowbreak stops/\allowbreak \{stopId\}/\allowbreak resolve-\allowbreak mismatch} & \texttt{ADMIN} & Reconciles a mismatched stop, posting exact delivered receivable (\texttt{DELIVERY\_\allowbreak MISMATCH\_\allowbreak MANUAL}). \\ \hline
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{6. Swine Farm Operations \& Zootechnical Tracking (\texttt{FarmController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak farm/\allowbreak overview} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{FARM} & Returns farm-scoped pens, batch allocations, cost/mortality views, health alerts, and feed logs. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak farm/\allowbreak pens} & \texttt{ADMIN} & Creates a new physical housing pen within a designated farm facility. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak farm/\allowbreak feed-logs} & \texttt{ADMIN}, \texttt{FARM} & Logs pen feed bag usage and atomically deducts farm/home inventory with optimistic locking. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak farm/\allowbreak health-\allowbreak reports} & \texttt{ADMIN}, \texttt{FARM} & Logs sick swine (emitting \texttt{PIG\_SICK} alert to Admin) and/or mortality counts decrementing pen population. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak farm/\allowbreak health-\allowbreak reports/\allowbreak \{id\}/\allowbreak resolve} & \texttt{ADMIN} & Records veterinary treatment notes and medication cost, marking report \texttt{RESOLVED}. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak farm/\allowbreak harvest} & \texttt{ADMIN} & Records slaughter pig sales (\texttt{pig\_sales}), computes revenue, and closes depleted allocations. \\ \hline
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{7. Human Resources, Timesheets \& Dynamic Payroll (\texttt{HrController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak hr/\allowbreak overview} & Staff, \texttt{SHIPPER}, \texttt{ADMIN} & Retrieves role-scoped monthly payrolls, shift timesheets, and shipper trip payout records. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak hr/\allowbreak timesheets} & \texttt{ADMIN}, \texttt{SENIOR}, \texttt{COMPANY}, \texttt{FARM} & Upserts daily morning/afternoon shift attendance, overtime hours, and farm work location. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak hr/\allowbreak payrolls/\allowbreak \{id\}/\allowbreak finalize} & \texttt{ADMIN} & Locks a monthly \texttt{DRAFT} payslip into \texttt{FINALIZED} status for farm labor P\&L allocation. \\ \hline
+\texttt{POST} & \texttt{/api/\allowbreak hr/\allowbreak trips/\allowbreak \{tripId\}/\allowbreak pay} & \texttt{ADMIN} & Marks an Independent Shipper's delivery trip compensation as \texttt{PAID}. \\ \hline
+
+\multicolumn{4}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{\textbf{8. Customer Self-Service Portal (\texttt{PortalController})}} \\ \hline
+\texttt{GET} & \texttt{/api/\allowbreak portal/\allowbreak me} & \texttt{CUSTOMER}, \texttt{ADMIN} & IDOR-isolated endpoint returning the authenticated customer's credit summary, live order transit status, and repayment receipts. \\ \hline
+\end{xltabular}
+}

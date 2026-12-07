@@ -1,0 +1,26 @@
+\section{Class Design}
+\label{sec:class_design}
+
+Figure~\ref{fig:class_diagram} presents the conceptual object-oriented Domain Class Diagram of the Pigit platform. To preserve structural clarity across a multi-domain enterprise system, the class model is organized into five cohesive domain packages reflecting the bounded contexts established in Section~\ref{subsec:pigit_bounded_contexts}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth, height=0.68\textheight, keepaspectratio]{images/Class Diagram.png}
+    \caption{Domain Class Diagram across the five bounded contexts of the Pigit system.}
+    \label{fig:class_diagram}
+\end{figure}
+\FloatBarrier
+
+\noindent The structural responsibilities and inter-package associations of each domain package are summarized below:
+
+\begin{itemize}
+    \item \textbf{Auth \& Security Domain:} Centered around the \texttt{User} aggregate root, which encapsulates authentication credentials (\texttt{email}, \texttt{phone}, \texttt{password\allowbreak Hash}), brute-force lockout counters (\texttt{failed\allowbreak Attempts}), optional MFA secrets, and type-safe enumerations for \texttt{UserRole} and \texttt{Account\allowbreak Status} (\texttt{ACTIVE}, \texttt{SUSPENDED}, \texttt{LOCKED}). Session continuity is modeled via a one-to-many composition with \texttt{Refresh\allowbreak Token}, while specialized operational profiles (\texttt{Customer}, \texttt{Employee}, \texttt{Shipper}) link back to \texttt{User} via explicit one-to-one account associations.
+
+    \item \textbf{Commerce \& Ledger Domain:} Models credit-based feed distribution and Dual-Ledger accounting. \texttt{Product} maintains a one-to-many composition with \texttt{Inventory\allowbreak Lot} (\texttt{lotCode}, \texttt{remaining\allowbreak Qty}, \texttt{expiration\allowbreak Date}) to enforce FIFO picking. \texttt{Customer} encapsulates credit governance (\texttt{credit\allowbreak Limit}, \texttt{current\allowbreak Debt}, \texttt{isEligible\allowbreak ForCredit()}) and owns both commercial \texttt{Order} aggregates (composed of \texttt{OrderItem} lines governed by \texttt{Order\allowbreak Status}) and append-only \texttt{MainLedger\allowbreak Entry} records typed by \texttt{Ledger\allowbreak EntryType} (\texttt{DEBIT\_\allowbreak SALES}, \texttt{CREDIT\_\allowbreak PAYMENT}, \texttt{ADJUSTMENT}).
+
+    \item \textbf{Farm Operations Domain:} Captures spatial barn organization and biological herd lifecycles. A \texttt{Barn} (farm facility) houses one or more \texttt{Pen} units, each containing an active \texttt{PigBatch} allocation tracking initial and current populations, entry/current weights, and projected harvest dates. Daily barn workflows attach to \texttt{PigBatch} through \texttt{Feed\allowbreak Consumption\allowbreak Log} (referencing consumed \texttt{Product} SKUs) and \texttt{HealthLog}, which conditionally triggers a \texttt{Quarantine\allowbreak Alert} when clinical severity thresholds are exceeded.
+
+    \item \textbf{Logistics Domain:} Decouples physical truck transport from storefront invoicing. An independent \texttt{Shipper} is assigned zero or more \texttt{Delivery\allowbreak Trip} manifests (\texttt{TripStatus}: \texttt{CREATED}, \texttt{DISPATCHED}, \texttt{COMPLETED}, \texttt{CANCELLED}), each dispatching one or more \texttt{Delivery\allowbreak Order} stops linked to commercial \texttt{Order} records. \texttt{Delivery\allowbreak Order} tracks expected versus actual delivered bag counts, PoD/mismatch image URIs, exception notes, and \texttt{Delivery\allowbreak Status} transitions (\texttt{PENDING}, \texttt{IN\_\allowbreak TRANSIT}, \texttt{DELIVERED}, \texttt{MISMATCHED}, \texttt{FAILED}).
+
+    \item \textbf{HR \& Payroll Domain:} Unifies heterogeneous rural compensation rules. \texttt{Employee} (\texttt{Employee\allowbreak Type}) logs daily shift \texttt{Timecard} entries (\texttt{regular\allowbreak Hours}, \texttt{overtime\allowbreak Hours}), while \texttt{DriverRate\allowbreak Config} tracks effective per-trip rates for \texttt{Shipper} partners. Monthly \texttt{PayrollRun} aggregates (\texttt{Payroll\allowbreak Status}: \texttt{DRAFT}, \texttt{COMMITTED}) compose itemized \texttt{Payslip} records combining standard shift wages, overtime multipliers, trip earnings, and manual adjustments into auditable net disbursements.
+\end{itemize}

@@ -1,0 +1,146 @@
+\section{System Architecture and Access Control Design}
+\label{sec:architecture_rbac_design}
+
+\subsection{Layered Modular Monolith Architecture}
+\label{subsec:system_architecture}
+
+To satisfy the dual requirements of strict cross-module financial consistency (\texttt{NFR-02}) and clear domain maintainability (\texttt{NFR-03}) for a family-operated agribusiness, Pigit adopts a \textbf{Layered Modular Monolith Architecture} aligned with Domain-Driven Design (DDD) principles. Unlike distributed microservices---which introduce network serialization overhead and eventual-consistency risks unacceptable when synchronizing cash ledgers with physical bag stock---the modular monolith encapsulates decoupled business domains inside a single deployable Java 21 / Spring Boot runtime backed by an ACID-compliant MySQL 8.0 database. Figure~\ref{fig:system_architecture} illustrates the end-to-end architectural topology.
+
+\begin{figure}[htbp]
+\centering
+{\linespread{1.08}\selectfont
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\footnotesize,
+    layer/.style={draw=black!65, rounded corners=4pt, thick, inner sep=8pt},
+    hdr/.style={anchor=south west, font=\sffamily\bfseries\footnotesize, inner sep=1pt, text=black!85},
+    cbox/.style={draw=teal!65!black, rounded corners=3pt, fill=green!6, text width=4.45cm, minimum height=1.15cm, align=center, inner sep=5pt},
+    widebox/.style={draw=black!75, rounded corners=3pt, text width=14.65cm, minimum height=1.08cm, align=center, inner sep=5pt},
+    ctx/.style={draw=teal!75!black, rounded corners=3pt, fill=teal!6, text width=3.18cm, minimum height=1.85cm, align=center, inner sep=5pt},
+    dbbox/.style={draw=blue!65!black, rounded corners=3pt, fill=blue!5, text width=4.45cm, minimum height=1.45cm, align=center, inner sep=5pt},
+    arr/.style={-{Stealth[length=2.4mm, width=1.8mm]}, thick, draw=black!75}
+]
+
+% === 1. Client Presentation Layer ===
+\node[cbox] (desk) at (0, 0) {\textbf{Desktop Workspace SPA}\\Admin \& Store Staff (\texttt{React 18})};
+\node[cbox, right=0.30cm of desk] (mob) {\textbf{Mobile Field SPA}\\Farm Worker \& Shipper UI};
+\node[cbox, right=0.30cm of mob] (cust) {\textbf{Customer Self-Service}\\Read-Only Debt \& PoD Portal};
+\node[hdr] (hdr1) at ([yshift=0.18cm]desk.north west) {1. Client Presentation Layer (React 18 + Vite + Tailwind CSS + i18next)};
+\node[layer, fit=(hdr1)(desk)(mob)(cust)] (client_layer) {};
+
+% === Edge Reverse Proxy ===
+\node[widebox, fill=gray!10, text width=15.20cm, below=0.70cm of client_layer] (nginx) {\textbf{Nginx Edge Reverse Proxy \& Static Asset Server}\\(\texttt{HTTPS}, Static SPA Bundle Hosting, \texttt{/api/*} Upstream Routing)};
+
+% === 2. Application & Domain Layer ===
+\node[widebox, fill=orange!8, below=1.25cm of nginx] (sec) {\textbf{Spring Security 6 Filter Chain \& REST Controller Layer}\\Dual-Channel JWT (\texttt{Bearer} + \texttt{HttpOnly} Cookie) $\cdot$ \texttt{BCrypt(10)} $\cdot$ Lockout $\cdot$ \texttt{@PreAuthorize} RBAC/SSoD};
+
+\node[ctx, below=0.55cm of sec.south west, anchor=north west] (c1) {\textbf{Commerce \& Ledger}\\Products, FIFO Lots,\\Draft \& Main Ledgers,\\Debt Aging};
+\node[ctx, right=0.29cm of c1] (c2) {\textbf{Farm Operations}\\Farms, Pens, Batches,\\Feed Intake, Health,\\Harvest Sales};
+\node[ctx, right=0.29cm of c2] (c3) {\textbf{Logistics Dispatch}\\Delivery Orders,\\Multi-Stop Trips,\\PoD \& Mismatches};
+\node[ctx, right=0.29cm of c3] (c4) {\textbf{HR \& Governance}\\Shift Timesheets,\\Dynamic Payrolls,\\Audit \& Alerts};
+
+\node[hdr, text=teal!60!black] (hdr2) at ([yshift=0.18cm]sec.north west) {2. Application \& Domain Layer (Java 21 + Spring Boot 3.3 Modular Monolith -- \texttt{@Transactional})};
+\node[layer, draw=teal!75!black, fit=(hdr2)(sec)(c1)(c2)(c3)(c4)] (app_layer) {};
+
+% === 3. Persistence Layer ===
+\node[dbbox, below=1.35cm of c1.south west, anchor=north west] (db1) {\textbf{25 Normalized Tables}\\InnoDB ACID, \texttt{BIGINT} VND,\\Generated Columns \& \texttt{CHECK}s};
+\node[dbbox, right=0.30cm of db1] (db2) {\textbf{9 Analytical SQL Views}\\Live Debt, FIFO Balances,\\Pen Costs \& Labor Allocation};
+\node[dbbox, right=0.30cm of db2] (db3) {\textbf{10 Immutability Triggers}\\\texttt{SIGNAL SQLSTATE '45000'}\\Append-Only Ledger \& Trip Locks};
+
+\node[hdr, text=blue!65!black] (hdr3) at ([yshift=0.18cm]db1.north west) {3. Relational Persistence \& Integrity Layer (MySQL 8.0+ InnoDB)};
+\node[layer, draw=blue!65!black, fit=(hdr3)(db1)(db2)(db3)] (db_layer) {};
+
+% === Connectors ===
+\draw[arr] (client_layer.south) -- node[right=4pt, font=\sffamily\scriptsize, text=black!75] {HTTPS / REST JSON} (nginx.north);
+\draw[arr] (nginx.south) -- node[right=4pt, font=\sffamily\scriptsize, text=black!75] {Forwarded \texttt{/api/*}} (app_layer.north);
+\draw[arr] (sec.south -| c1.north) -- (c1.north);
+\draw[arr] (sec.south -| c2.north) -- (c2.north);
+\draw[arr] (sec.south -| c3.north) -- (c3.north);
+\draw[arr] (sec.south -| c4.north) -- (c4.north);
+\draw[arr] (app_layer.south) -- node[right=4pt, font=\sffamily\scriptsize, text=black!75] {HikariCP JDBC Pool (ACID SQL)} (db_layer.north);
+
+\end{tikzpicture}%
+}
+}
+\caption{Three-tier Layered Modular Monolith architecture of the Pigit platform.}
+\label{fig:system_architecture}
+\end{figure}
+\FloatBarrier
+
+\subsection{Domain Bounded Contexts}
+\label{subsec:pigit_bounded_contexts}
+
+Within the application core, business capabilities are partitioned into four loosely coupled bounded contexts sharing standardized cross-cutting security and audit services:
+
+\begin{itemize}
+    \item \textbf{Commerce \& Dual-Ledger Context:} Encapsulates product catalogs, supplier consignments, FIFO warehouse lot tracking, customer credit profiles, provisional Draft Ledger staging, immutable Main Ledger accounting, and four-bucket debt aging analytics.
+    \item \textbf{Farm Operations Context:} Manages multi-farm pen hierarchies, piglet import consignments, pen-level herd allocations, daily feed bag deductions, clinical disease and mortality reporting, and slaughter harvest settlements.
+    \item \textbf{Logistics Dispatch Context:} Coordinates commercial delivery orders, multi-stop truck manifests, independent shipper assignments, Proof-of-Delivery (PoD) verification, and quantity mismatch reconciliation.
+    \item \textbf{Human Resources \& Governance Context:} Handles user lifecycle provisioning, RBAC role assignments, shift attendance timesheets, multi-tier dynamic payroll computation (\texttt{FIXED\_\allowbreak DAILY} and \texttt{HOURLY}), shipper per-trip payouts, centralized audit logging, and operational notifications.
+\end{itemize}
+
+\subsection{Role-Based Access Control Matrix and Physical Role Mapping}
+\label{subsec:pigit_rbac_matrix}
+
+To reconcile high-level requirement personas with storefront operational realities, Pigit maps its five conceptual stakeholder groups onto \textbf{six physical role codes} in the MySQL \texttt{roles} table, as detailed in Table~\ref{tab:role_mapping}. Specifically, storefront personnel are subdivided into a singleton \texttt{SENIOR\_\allowbreak STAFF} supervisor (authorized to record factory consignments, transfer feed to farms, and dispatch truck trips) and general \texttt{COMPANY\_\allowbreak STAFF} clerks (restricted to counter POS staging and personal shift logging). Both \texttt{ADMIN} and \texttt{SENIOR\_\allowbreak STAFF} are enforced as singleton accounts at the database level via a stored generated unique column (\texttt{single\_\allowbreak role\_key}).
+
+\begin{table}[htbp]
+\centering
+\caption{Mapping between conceptual business actors and physical MySQL security roles}
+\label{tab:role_mapping}
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{|L{3.1cm}|L{3.1cm}|c|Y|}
+\hline
+\textbf{Conceptual Actor} & \textbf{DB \texttt{role\_code}} & \textbf{Cardinality} & \textbf{Operational Scope \& Default Route} \\ \hline
+Administrator & \texttt{ADMIN} & Singleton ($1$) & Sovereign control over Main Ledger, credit ceilings, farm P\&L, payroll locks, and users (\texttt{/admin/\allowbreak menu}). \\ \hline
+\multirow{2}{3.1cm}{\raggedright Store \& Warehouse Staff} & \texttt{SENIOR\_STAFF} & Singleton ($1$) & Storefront POS drafts, FIFO stock intake, farm transfers, customer creation, and trip dispatch (\texttt{/admin/\allowbreak pos}). \\ \cline{2-4}
+ & \texttt{COMPANY\_STAFF} & Multiple ($0..N$) & Counter POS draft staging, stock/customer lookup, and personal shift timekeeping (\texttt{/admin/\allowbreak pos}). \\ \hline
+Farm Worker & \texttt{FARM\_STAFF} & Multiple ($0..N$) & Assigned-farm pen feed logging, swine sickness/mortality reporting, and shift logs (\texttt{/admin/\allowbreak farm-ops}). \\ \hline
+Customer & \texttt{CUSTOMER} & Multiple ($0..N$) & IDOR-isolated read-only portal for own delivery status, invoices, and debt balance (\texttt{/admin/\allowbreak portal}). \\ \hline
+Independent Shipper & \texttt{SHIPPER} & Multiple ($0..N$) & Assigned truck manifests, stop fulfillment/mismatch updates, and trip earnings (\texttt{/admin/\allowbreak delivery}). \\ \hline
+\end{tabularx}
+}
+\end{table}
+
+\noindent Table~\ref{tab:rbac_matrix} formalizes the granular permission matrix governing protected resources across Pigit, enforcing Static Separation of Duties (SSoD) so that neither storefront clerks nor delivery drivers can unilaterally alter committed accounting balances.
+
+\begin{table}[htbp]
+\centering
+\caption{Granular Access Control Matrix across Pigit functional domains}
+\label{tab:rbac_matrix}
+{\linespread{1.12}\selectfont
+\renewcommand{\arraystretch}{1.22}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Protected Domain Resource} & \textbf{\texttt{ADMIN}} & \textbf{\texttt{SENIOR\_STAFF}} & \textbf{\texttt{COMPANY\_STAFF}} & \textbf{\texttt{FARM\_STAFF}} & \textbf{\texttt{SHIPPER}} & \textbf{\texttt{CUSTOMER}} \\ \hline
+Main Financial Ledger (\texttt{main\_ledgers}) & Commit / Adjust & Read-Only & Read-Only & None & Auto-Post (PoD) & Read Own \\ \hline
+Draft Staging Ledger (\texttt{draft\_ledgers}) & Review / Lock & Create / Read & Create / Read & None & None & None \\ \hline
+Product Master \& FIFO Lot Intake & Full (CRUD) & Intake / Transfer & Read-Only & Read Stock & None & None \\ \hline
+Customer Profiles \& Credit Ceiling ($\theta_u$) & Full + Set $\theta_u$ & Create / Read & Read-Only & None & View Stop Info & Read Own \\ \hline
+Swine Pens, Health \& Harvest Sales & Full + Resolve & Read Overview & None & Feed / Health Log & None & None \\ \hline
+Delivery Trips \& Stop Fulfillment & Full + Reconcile & Create / Assign & Create Order & None & Update Own Stop & Track Own \\ \hline
+Timesheets, Payrolls \& Trip Payouts & Finalize / Pay & Own Timesheet & Own Timesheet & Own Timesheet & View Own Trips & None \\ \hline
+User Provisioning \& Security Audit & Full (Manage) & Read Ledger Log & None & None & None & None \\ \hline
+\end{tabular}%
+}
+}
+\end{table}
+
+\subsection{Dual-Ledger State Machine and Provenance Model}
+\label{subsec:dual_ledger_design}
+
+A defining architectural innovation of Pigit is its \textbf{Dual-Ledger State Machine}, engineered to digitize traditional Vietnamese two-book accounting (\textit{Sổ nháp -- Sổ cái}) while eliminating cash-skimming and unauthorized credit modifications:
+
+\begin{enumerate}
+    \item \textbf{Provisional Draft Staging (\texttt{draft\_ledgers}):} Counter sales and walk-in cash repayments recorded by \texttt{SENIOR\_\allowbreak STAFF} or \texttt{COMPANY\_\allowbreak STAFF} enter \texttt{draft\_\allowbreak ledgers} in state \texttt{PENDING}. Once the Administrator processes a draft into \texttt{CONFIRMED}, \texttt{ADJUSTED}, or \texttt{CANCELLED}, database triggers permanently lock the draft row against subsequent edits or deletions while preserving the clerk's original \texttt{amount} for variance auditing in \texttt{ledger\_\allowbreak audit\_logs}.
+    \item \textbf{Append-Only Main Ledger Provenance (\texttt{main\_ledgers}):} Every record in \texttt{main\_\allowbreak ledgers} is strictly immutable (\texttt{UPDATE} and \texttt{DELETE} blocked via MySQL \texttt{SIGNAL} \texttt{SQLSTATE} \texttt{'45000'}) and must satisfy a mutually exclusive provenance constraint (\texttt{chk\_ml\_\allowbreak source}) across five distinct \texttt{source\_type} channels:
+    \begin{itemize}
+        \item \texttt{DRAFT\_\allowbreak APPROVED} (\textbf{Source A -- Counter Approval}): Created when the Administrator confirms or adjusts a \texttt{PENDING} draft entry, guarded by a unique index on \texttt{draft\_id} to prevent double-posting.
+        \item \texttt{DELIVERY\_\allowbreak SUCCESS} (\textbf{Source B -- Automated Logistics Committal}): Created atomically by the system (\texttt{created\_by = NULL}) when an assigned Shipper confirms full bag delivery on a \texttt{trip\_stops} record, guarded by a unique index on \texttt{order\_id} to ensure idempotency even if the mobile client retries submission.
+        \item \texttt{DELIVERY\_\allowbreak MISMATCH\_\allowbreak MANUAL}: When a Shipper reports \texttt{MISMATCH\_\allowbreak QTY} (e.g., torn bags rejected at the farm gate), Source B auto-posting is suspended; the Administrator inspects the actual delivered count and commits the exact reconciled receivable.
+        \item \texttt{ADMIN\_DIRECT}: Direct opening balances or counter debt settlements entered by the Administrator.
+        \item \texttt{ADMIN\_\allowbreak ADJUSTMENT} (\textbf{Compensating Journal Entry}): Rectifies historical clerical errors without mutating prior rows by appending an offsetting \texttt{DEBT} or \texttt{PAYMENT} entry linked to the original transaction via \texttt{adjusts\_\allowbreak ledger\_id}.
+    \end{itemize}
+\end{enumerate}

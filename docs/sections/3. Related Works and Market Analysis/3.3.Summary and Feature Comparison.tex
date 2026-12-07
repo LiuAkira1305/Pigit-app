@@ -1,0 +1,35 @@
+\section{Summary and Feature Comparison}
+\label{sec:market_comparison}
+
+To synthesize the functional gaps identified across existing commercial software categories, Table~\ref{tab:market_comparison} contrasts representative Retail POS platforms (KiotViet, Sapo), specialized Swine Farm Management suites (FarmGo, Porcitec), and the proposed \textbf{Pigit} platform across eight operational criteria essential to hybrid family-owned agribusinesses.
+
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.24}
+\begin{xltabular}{\textwidth}{|L{3.1cm}|Y|Y|L{4.4cm}|}
+\caption{Multi-criteria comparison between existing software categories and the proposed Pigit platform} \label{tab:market_comparison} \\
+\hline
+\textbf{Evaluation Criteria} & \textbf{Retail POS Software (KiotViet, Sapo)} & \textbf{Swine Farm Software (FarmGo, Porcitec)} & \textbf{Proposed Pigit Platform} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Evaluation Criteria} & \textbf{Retail POS Software (KiotViet, Sapo)} & \textbf{Swine Farm Software (FarmGo, Porcitec)} & \textbf{Proposed Pigit Platform} \\ \hline
+\endhead
+
+\hline
+\endfoot
+
+\hline
+\endlastfoot
+
+\textbf{Primary Operational Scope} & Commercial retail \& wholesale inventory and billing only & Internal livestock rearing, breeding, and veterinary tracking only & Unified feed commerce, multi-barn swine farming, HR payroll, and truck logistics \\ \hline
+\textbf{Accounting \& Ledger Control} & Immediate single-ledger posting upon order creation & Cost-center expense logging without commercial sales ledgers & Strict \textbf{Dual-Ledger} (\textit{Draft} $\rightarrow$ append-only \textit{Main Ledger}) with SSoD \& SQL triggers \\ \hline
+\textbf{Rural Credit \& Debt Governance} & Basic customer balance tracking; weak rearing-cycle aging & Not supported (treats feed purely as an internal input cost) & Real-time Credit Ceiling ($\theta_u$) validation, 4-bucket Debt Aging Matrix, \& audit trails \\ \hline
+\textbf{Feed Lot \& Internal Farm Transfer} & Standard SKU stock; no direct pen-level livestock linkage & Tracks internal barn stock; no external retail lot sales & Unified \textbf{FIFO lot expiry tracking} across home warehouse sales and farm pen feeding \\ \hline
+\textbf{Livestock Zootechnical Analytics} & None & Comprehensive ($\text{FCR}$, $\text{ADG}$, mortality, breeding pedigrees) & Batch-to-pen allocation tracking, live $\text{FCR}$/$\text{ADG}$/mortality metrics, \& per-pen P\&L \\ \hline
+\textbf{Logistics \& Driver Compensation} & Third-party courier APIs (GHTK, Viettel Post) for small parcels & Not supported & In-house multi-stop truck manifests, dynamic per-trip shipper pay, \& mismatch holding \\ \hline
+\textbf{Customer Debt \& Transit Transparency} & Optional e-commerce storefront; limited credit statement sharing & None & Read-only \textbf{Customer Self-Service Portal} for live truck tracking, PoD, \& debt statements \\ \hline
+\textbf{Rural Localization \& Ergonomics} & Standard retail UI (Solar calendar only) & Complex technical forms aimed at trained agronomists & Role-adaptive Desktop/Mobile UI, bilingual VI/EN, \& synchronized \textbf{Lunar--Solar} dates \\ \hline
+\end{xltabular}
+}
+
+\noindent In summary, existing market offerings force hybrid agricultural enterprises into an undesirable trade-off: adopting retail POS software leaves multi-barn pig production and private truck dispatch unmonitored, whereas adopting industrial swine software fails to support external credit-based feed trade and strict anti-fraud cashier controls. By unifying commercial feed distribution, Dual-Ledger accounting, barn-level zootechnical tracking, dynamic workforce compensation, and per-trip logistics within a single coherent database, Pigit directly resolves the data fragmentation of family-run livestock businesses while establishing a clean architectural foundation for future smart-farming extensions.

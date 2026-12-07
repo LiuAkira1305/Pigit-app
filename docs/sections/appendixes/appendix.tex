@@ -1,0 +1,70 @@
+\chapter{Operational Activity Diagrams}
+\label{app:activity_diagrams}
+
+This appendix documents the end-to-end business process workflows of the Pigit platform using swimlane UML Activity Diagrams. Each diagram highlights cross-actor handoffs, decision guards, and exception branches complementing the use case specifications in Section~5.3 and the sequence diagrams in Section~\ref{sec:behavioral_design}.
+
+\section{Authentication and Access Control}
+\label{app:act_auth}
+Illustrates credential validation, active/locked account checks, five-attempt brute-force lockout enforcement, conditional Administrator TOTP/MFA verification, and stateless JWT + \texttt{HttpOnly} cookie session issuance prior to role-based dashboard redirection.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/activity/Authenticate Activity.png}
+    \caption{Activity Diagram for Use Case: Authentication and Access Control.}
+    \label{fig:activity_authen}
+\end{figure}
+
+\section{Sales Order Staging and Dual-Ledger Committal}
+\label{app:act_sales}
+Models the three-lane commercial workflow across Store/Warehouse Staff, the Pigit System, and the Administrator, enforcing FIFO stock verification, real-time credit ceiling ($\theta_u$) validation (with explicit override routing), Draft Ledger staging, and atomic Main Ledger committal.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/activity/Sale Orders Activity.png}
+    \caption{Activity Diagram for Use Case: Sales Order Staging and Dual-Ledger Committal.}
+    \label{fig:activity_sales}
+\end{figure}
+
+\section{Logistics Dispatch and Delivery Exception Reconciliation}
+\label{app:act_logistics}
+Depicts multi-stop truck consolidation by Warehouse Staff, transit execution by Independent Shippers, farm-gate bag verification, and three-way branching across full Proof-of-Delivery committal (\textit{Delivered}), restocking without debt impact (\textit{Failed}), and Administrator discrepancy reconciliation (\textit{Mismatched}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/activity/Logistics Dispatch and Delivery Exception Activity.png}
+    \caption{Activity Diagram for Use Case: Logistics Dispatch and Delivery Exception Reconciliation.}
+    \label{fig:activity_logistics}
+\end{figure}
+
+\section{Farm Operations and Biological Metrics Logging}
+\label{app:act_farm}
+Details mobile barn-side feeding and health inspections by Farm Workers, automated on-farm feed stock deduction, conditional Quarantine Alert escalation to the Administrator upon epidemic symptoms, and continuous recalculation of $\text{FCR}$, $\text{ADG}$, and attrition rates.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/activity/Farm Activity.png}
+    \caption{Activity Diagram for Use Case: Farm Operations and Biological Metrics Logging.}
+    \label{fig:activity_farm}
+\end{figure}
+
+\section{Dynamic Payroll Calculation and HR Management}
+\label{app:act_payroll}
+Shows how daily staff shift check-ins and verified shipper delivery trips converge in the Payroll Engine, flagging attendance or PoD anomalies for Administrator review before locking monthly payroll periods as immutable records.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/activity/Payroll Activity.png}
+    \caption{Activity Diagram for Use Case: Dynamic Payroll Calculation and HR Management.}
+    \label{fig:activity_payroll}
+\end{figure}
+
+\section{Customer Order and Debt Statement Inspection}
+\label{app:act_customer}
+Illustrates the self-service Customer Portal workflow branching between live truck transit tracking (with post-delivery PoD photo inspection) and read-only rolling debt and repayment statement auditing.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{images/activity/Customer Order Activity.png}
+    \caption{Activity Diagram for Use Case: Customer Order and Debt Statement Inspection.}
+    \label{fig:activity_customer}
+\end{figure}

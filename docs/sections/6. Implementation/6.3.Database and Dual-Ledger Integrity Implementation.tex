@@ -1,0 +1,68 @@
+\section{Database and Dual-Ledger Integrity Implementation}
+\label{sec:db_ledger_implementation}
+
+Because family-operated feed dealerships handle high-value credit transactions over multi-month rearing cycles, application-level checks alone are insufficient to guarantee accounting trustworthiness. Pigit reinforces its Java Spring Boot business layer with defense-in-depth persistence mechanisms directly inside \textbf{MySQL 8.0+} (\texttt{Pigit\_\allowbreak database\_\allowbreak schema\_\allowbreak v1.sql}).
+
+\subsection{Exact Monetary Representation and Temporal Normalization}
+\begin{itemize}
+    \item \textbf{Zero-Precision-Loss Integer Accounting (\texttt{BIGINT} VND):} Binary floating-point types (\texttt{FLOAT}, \texttt{DOUBLE}) are strictly prohibited across all financial columns. Every monetary value---including \texttt{products.\allowbreak import\_price}, \texttt{orders.\allowbreak total\_amount}, \texttt{customers.\allowbreak credit\_limit}, \texttt{draft\_ledgers.\allowbreak amount}, \texttt{main\_ledgers.\allowbreak amount}, \texttt{pig\_sales.\allowbreak total\_revenue}, and \texttt{payrolls.\allowbreak final\_amount}---is stored as a signed 64-bit integer (\texttt{BIGINT}) in exact Vietnamese Dong (VND), mapped directly to \texttt{long}/\texttt{Long} in Java 21.
+    \item \textbf{UTC Persistence with Lunar--Solar Presentation:} All \texttt{DATETIME} columns store timestamps in Coordinated Universal Time (\texttt{UTC}), enforced across the JDBC driver via \texttt{connectionTimeZone=UTC\&\allowbreak forceConnectionTimeZone\allowbreak ToSession=true} and Hibernate's \texttt{jdbc.\allowbreak time\_zone=UTC}. Conversion to \texttt{Asia/\allowbreak Ho\_Chi\_Minh} (\texttt{UTC+7}) alongside traditional Vietnamese Lunar calendar (\textit{Âm lịch}) dates is performed deterministically in the presentation layer so historical audit trails remain immune to server locale shifts.
+\end{itemize}
+
+\subsection{Procedural Immutability Triggers}
+To satisfy \texttt{NFR-02} (append-only financial integrity), ten MySQL procedural triggers intercept destructive DML statements at the storage engine level and abort offending transactions using standard SQL exception signaling (\texttt{SQLSTATE '45000'}), even if invoked by a database client outside the Spring Boot application:
+
+{\linespread{1.12}\selectfont
+\begin{lstlisting}[language=SQL, frame=single, basicstyle=\footnotesize\ttfamily, breaklines=true, caption={Excerpt of MySQL 8.0 immutability triggers guarding the Dual-Ledger and locked delivery trips}, label={lst:mysql_triggers}]
+-- 1. Main Ledger & Audit Log: Strictly Append-Only (Block UPDATE & DELETE)
+CREATE TRIGGER trg_main_ledgers_bu BEFORE UPDATE ON main_ledgers FOR EACH ROW
+BEGIN
+  SIGNAL SQLSTATE '45000'
+    SET MESSAGE_TEXT = 'main_ledgers is append-only: UPDATE is not allowed';
+END;
+
+CREATE TRIGGER trg_main_ledgers_bd BEFORE DELETE ON main_ledgers FOR EACH ROW
+BEGIN
+  SIGNAL SQLSTATE '45000'
+    SET MESSAGE_TEXT = 'main_ledgers is append-only: DELETE is not allowed';
+END;
+
+-- 2. Draft Ledger: Lock processed entries once status leaves PENDING
+CREATE TRIGGER trg_draft_bu BEFORE UPDATE ON draft_ledgers FOR EACH ROW
+BEGIN
+  IF OLD.status <> 'PENDING' THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'draft_ledgers: processed drafts are locked';
+  END IF;
+END;
+
+-- 3. Completed Trips: Freeze manifest stops & metadata, allow only payout update
+CREATE TRIGGER trg_trips_bu BEFORE UPDATE ON trips FOR EACH ROW
+BEGIN
+  IF OLD.trip_status = 'COMPLETED_LOCKED' AND (
+     OLD.shipper_id <> NEW.shipper_id OR OLD.trip_code <> NEW.trip_code
+     OR OLD.trip_date <> NEW.trip_date OR NEW.trip_status <> 'COMPLETED_LOCKED'
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'trips: Trip details are locked, only payment update is allowed';
+  END IF;
+END;
+\end{lstlisting}
+}
+
+\noindent Identical \texttt{BEFORE UPDATE} and \texttt{BEFORE DELETE} triggers guard \texttt{ledger\_\allowbreak audit\_logs} (\texttt{trg\_ledger\_\allowbreak audit\_bu/bd}), \texttt{draft\_ledgers} deletions (\texttt{trg\_draft\_bd}), and all stop mutations on locked trips (\texttt{trg\_trip\_\allowbreak stops\_bi/bu/bd}). Consequently, historical ledger errors can only be corrected by inserting a new \texttt{ADMIN\_\allowbreak ADJUSTMENT} row referencing the original \texttt{ledger\_id} via \texttt{adjusts\_\allowbreak ledger\_id}.
+
+\subsection{Stored Generated Columns and Idempotency Guards}
+\begin{itemize}
+    \item \textbf{Singleton Role Enforcement via Stored Generated Columns:} Because MySQL 8.0 does not natively support PostgreSQL-style partial unique indexes (\texttt{WHERE role\_id IN (1,2)}), Pigit implements a deterministic stored generated column on \texttt{users}:
+    {\linespread{1.12}\selectfont
+    \begin{lstlisting}[language=SQL, numbers=none, frame=single, basicstyle=\footnotesize\ttfamily]
+single_role_key TINYINT GENERATED ALWAYS AS
+  (CASE WHEN role_id IN (1, 2) THEN role_id END) STORED,
+UNIQUE KEY uq_users_single_role (single_role_key)
+    \end{lstlisting}
+    }
+    Since SQL \texttt{UNIQUE} indexes permit multiple \texttt{NULL} values, unlimited \texttt{COMPANY\_\allowbreak STAFF}, \texttt{FARM\_\allowbreak STAFF}, \texttt{SHIPPER}, and \texttt{CUSTOMER} accounts coexist freely while any attempt to insert a second \texttt{ADMIN} (\texttt{1}) or \texttt{SENIOR\_\allowbreak STAFF} (\texttt{2}) is rejected atomically by InnoDB.
+    \item \textbf{Automated Domain Horizons \& Net Payrolls:} Additional \texttt{STORED} generated columns eliminate application calculation drift across \texttt{import\_details.\allowbreak expiry\_date} (\texttt{DATE\_ADD(\allowbreak manufacture\_date, \allowbreak INTERVAL 2 MONTH)}), \texttt{pig\_import\_\allowbreak batches.\allowbreak expected\_\allowbreak export\_date} (\texttt{+120 DAY}), \texttt{inventories.\allowbreak location\_key} (\texttt{IFNULL(farm\_id, 0)}), and \texttt{payrolls.\allowbreak final\_amount} (\texttt{calculated\_amount + adjustment\_amount}).
+    \item \textbf{Idempotent Dual-Ledger Committal:} Unique constraints \texttt{uq\_ml\_draft(draft\_id)} and \texttt{uq\_ml\_order(order\_id)} on \texttt{main\_ledgers} guarantee that concurrent double-clicks by an Administrator or mobile network retries by a Shipper in weak rural coverage can never double-charge a customer's debt balance.
+\end{itemize}

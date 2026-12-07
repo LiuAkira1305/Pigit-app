@@ -1,0 +1,64 @@
+\section{Behavioral Design (Sequence Diagrams)}
+\label{sec:behavioral_design}
+
+While high-level operational swimlanes are documented in Appendix~\ref{app:activity_diagrams}, this section models the time-ordered message exchanges, security verifications, and transactional persistence boundaries across Pigit's six core use cases using UML Sequence Diagrams.
+
+\subsection{Authentication and Access Control Sequence}
+Figure~\ref{fig:sequence_authen} illustrates the multi-stage authentication workflow. When a user submits login credentials, \texttt{AuthController} delegates verification to the authentication service, retrieving the user profile, role metadata, and security state from the database. If the BCrypt password check fails, the failed attempt counter is incremented; reaching five consecutive failures locks the account (\texttt{HTTP 423 Locked}) and records a security audit event. Upon valid verification (including MFA validation where enforced for administrative governance), the system resets failure counters, generates signed JWT credentials alongside an \texttt{HttpOnly} cookie, and returns the role-authorized landing route.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/sequence/Login Sequence.png}
+    \caption{Sequence Diagram for Use Case: Authentication and Access Control.}
+    \label{fig:sequence_authen}
+\end{figure}
+
+\subsection{Sales Order Staging and Dual-Ledger Committal Sequence}
+Figure~\ref{fig:sequence_sales} depicts the two-phase commercial accounting interaction enforcing Static Separation of Duties (SSoD). In \textit{Phase 1 (Draft Staging)}, Store Staff submit a customer order; the backend verifies available warehouse lot quantities in FIFO order and checks that the prospective balance $L_u(t-1) + C_{\text{invoice}}(t)$ does not exceed the customer's credit ceiling $\theta_u$, staging valid requests as uncommitted draft records. In \textit{Phase 2 (Main Ledger Committal)}, the Administrator audits pending staged entries and invokes committal, executing an atomic transaction that deducts FIFO inventory lots, updates rolling customer receivables, and appends an immutable entry to the Main Ledger.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/sequence/Sales Order Staging and Dual-Ledger Committal Sequence.png}
+    \caption{Sequence Diagram for Use Case: Sales Order Staging and Dual-Ledger Committal.}
+    \label{fig:sequence_sales}
+\end{figure}
+
+\subsection{Logistics Dispatch and Delivery Exception Reconciliation Sequence}
+Figure~\ref{fig:sequence_logistics} models the four-stage rural delivery lifecycle across Store Staff, Independent Shippers, and the Administrator. First, Staff consolidate pending delivery orders into a vehicle trip manifest assigned to an active Shipper with a configured per-trip rate. Second, the Shipper transitions the manifest into transit. Third, an \texttt{alt} fragment governs farm-gate handover: if full quantities are accepted with Proof of Delivery (PoD), the stop transitions to \texttt{DELIVERED} and triggers Source B ledger posting; if bag counts differ, the stop enters \texttt{MISMATCHED} and holds ledger committal. Fourth, the Administrator inspects mismatch evidence and commits a reconciled ledger entry reflecting actual received bags.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/sequence/Logistics Sequence.png}
+    \caption{Sequence Diagram for Use Case: Logistics Dispatch and Delivery Exception Reconciliation.}
+    \label{fig:sequence_logistics}
+\end{figure}
+
+\subsection{Farm Operations and Biological Metrics Logging Sequence}
+Figure~\ref{fig:sequence_farm} details daily barn floor data capture and zootechnical analytics computation. First, an assigned Farm Worker logs pen-level feed bag consumption via the mobile UI, atomically recording batch feed usage and decrementing on-farm feed inventory. Second, when mortality or disease symptoms occur, the worker submits a health report that decrements live pen headcount and---if critical symptoms or mortality thresholds are breached---emits an immediate quarantine alert to the Administrator's notification center. Third, the Administrator queries aggregated batch metrics to evaluate live $\text{FCR}$, $\text{ADG}$, and cumulative mortality rates $M_r(T)$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/sequence/Farm Operations and Biological Metrics Logging Sequence.png}
+    \caption{Sequence Diagram for Use Case: Farm Operations and Biological Metrics Logging.}
+    \label{fig:sequence_farm}
+\end{figure}
+
+\subsection{Dynamic Payroll Calculation and HR Management Sequence}
+Figure~\ref{fig:sequence_payroll} captures unified workforce settlement across salaried/hourly staff and independent drivers. Throughout the month, storefront and barn employees log daily shift attendance while shippers accumulate verified delivery trips. At month-end, the Administrator configures per-trip driver rates and triggers payroll computation: the payroll engine aggregates regular/overtime shift hours alongside completed trips, flags timekeeping anomalies for manual adjustment, and locks finalized payslips into immutable disbursement states.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/sequence/Dynamic Payroll Calculation and HR Management Sequence.png}
+    \caption{Sequence Diagram for Use Case: Dynamic Payroll Calculation and HR Management.}
+    \label{fig:sequence_payroll}
+\end{figure}
+
+\subsection{Customer Order and Debt Statement Inspection Sequence}
+Figure~\ref{fig:sequence_customer} illustrates the read-only self-service portal interactions for partner farmers. Every request to \texttt{PortalController} scopes queries strictly to the authenticated customer's identity, enabling clients to inspect active truck transit statuses and driver contacts, verify uploaded PoD receipts on completed shipments, and audit their rolling credit utilization and historical debt repayments without risk of cross-account data exposure.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/sequence/Customer Order and Debt Statement Inspection Sequence.png}
+    \caption{Sequence Diagram for Use Case: Customer Order and Debt Statement Inspection.}
+    \label{fig:sequence_customer}
+\end{figure}

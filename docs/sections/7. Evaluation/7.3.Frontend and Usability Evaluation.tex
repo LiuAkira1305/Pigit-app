@@ -1,0 +1,52 @@
+\section{Frontend and Usability Evaluation}
+\label{sec:frontend_usability_eval}
+
+\subsection{Production Bundle Analysis and Rural 4G Readiness}
+Because Farm Workers, Independent Shippers, and Customers frequently access Pigit over rural cellular connections, client bundle size directly governs compliance with \texttt{NFR-04} ($< 2.0\text{ s}$ initial render over 4G). Compiling the production SPA via \textbf{Vite (v5.4)} across all 1,957 transformed modules and 17 operational screens yields the exact static asset footprint reported in Table~\ref{tab:vite_bundle_metrics}.
+
+\begin{table}[htbp]
+\centering
+\caption{Measured Vite production build asset footprint for the Pigit SPA}
+\label{tab:vite_bundle_metrics}
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.24}
+\begin{tabularx}{\textwidth}{|L{4.65cm}|R{2.35cm}|R{2.70cm}|Y|}
+\hline
+\textbf{Compiled Asset} & \textbf{Minified Size} & \textbf{Gzipped Transfer Size} & \textbf{Optimization Mechanism} \\ \hline
+\texttt{dist/\allowbreak index.html} & $0.89\text{ kB}$ & $0.50\text{ kB}$ & Minimal SPA bootstrap shell \\ \hline
+\texttt{dist/\allowbreak assets/\allowbreak index-*.css} & $49.97\text{ kB}$ & $8.69\text{ kB}$ & Tailwind CSS JIT purge (5,865 candidates) \\ \hline
+\texttt{dist/\allowbreak assets/\allowbreak index-*.js} & $575.80\text{ kB}$ & $146.95\text{ kB}$ & Rollup ES-module tree-shaking \\ \hline
+\textbf{Total Initial Payload} & \textbf{626.66 kB} & \textbf{156.14 kB} & Cached after initial bootstrap \\ \hline
+\end{tabularx}
+}
+\end{table}
+
+\noindent With a total gzipped transfer payload of only \textbf{156.14 kB}, initial asset download over a conservative rural 4G link ($5\text{--}10\text{ Mbps}$) completes in approximately $130\text{--}250\text{ ms}$, leaving ample headroom within the $2.0\text{ s}$ initial render budget while subsequent route transitions execute instantaneously in memory.
+
+\subsection{Lighthouse Quality and Cross-Device Accessibility Methodology}
+Runtime rendering quality, Web Content Accessibility Guidelines (WCAG 2.2 AA) contrast conformance, and responsive layout stability (Cumulative Layout Shift, Largest Contentful Paint) are evaluated using \textbf{Google Lighthouse} in Chrome DevTools across both \textbf{Desktop} (for Administrator/Staff accounting consoles) and \textbf{Mobile} profiles (for Farm Worker and Shipper field views), as structured in Table~\ref{tab:lighthouse_eval}.
+
+\begin{table}[htbp]
+\centering
+\caption{Frontend Lighthouse evaluation matrix across Desktop and Mobile personas}
+\label{tab:lighthouse_eval}
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.24}
+\begin{tabularx}{\textwidth}{|Y|C{1.80cm}|C{2.30cm}|C{2.30cm}|C{2.40cm}|}
+\hline
+\textbf{Evaluated View \& Target Persona} & \textbf{Profile} & \textbf{Performance} & \textbf{Accessibility} & \textbf{Best Practices} \\ \hline
+Login \& Bilingual Onboarding (\texttt{/login}) & Desktop & \Khang{TBD} & \Khang{TBD} & \Khang{TBD} \\ \hline
+POS Staging \& Credit Validator (\texttt{/admin/\allowbreak pos}) & Desktop & \Khang{TBD} & \Khang{TBD} & \Khang{TBD} \\ \hline
+Main Ledger \& Debt Aging (\texttt{/admin/\allowbreak debt}) & Desktop & \Khang{TBD} & \Khang{TBD} & \Khang{TBD} \\ \hline
+Farm Worker Feed \& Health UI (\texttt{/admin/\allowbreak farm-ops}) & Mobile & \Khang{TBD} & \Khang{TBD} & \Khang{TBD} \\ \hline
+Shipper PoD \& Manifest UI (\texttt{/admin/\allowbreak delivery}) & Mobile & \Khang{TBD} & \Khang{TBD} & \Khang{TBD} \\ \hline
+Customer Self-Service Portal (\texttt{/admin/\allowbreak portal}) & Mobile & \Khang{TBD} & \Khang{TBD} & \Khang{TBD} \\ \hline
+\end{tabularx}
+}
+\end{table}
+
+\subsection{Findings and Planned Frontend Optimizations}
+\begin{itemize}
+    \item \textbf{Route-Level Code Splitting per Persona:} As shown in Table~\ref{tab:vite_bundle_metrics}, bundling all 17 screens into a single $575.80\text{ kB}$ minified JavaScript chunk means a Farm Worker or Customer smartphone downloads desktop-only modules (such as the Drag-and-Drop Barn Visualizer and 4-Bucket Debt Aging Matrix). Converting route imports in \texttt{App.jsx} to \texttt{React.lazy()} with \texttt{Suspense} boundaries will split chunks by role, reducing mobile-persona JavaScript payloads by over $60\%$.
+    \item \textbf{Offline Queueing for Barn Dead-Zones:} Metal-roofed swine barns occasionally suffer intermittent cellular drops. Adding a Service Worker (\texttt{PWA}) with \texttt{IndexedDB} background sync for \texttt{POST /api/\allowbreak farm/\allowbreak feed-logs} and \texttt{POST /api/\allowbreak logistics/\allowbreak stops/\allowbreak \{id\}/\allowbreak status} is prioritized for future field rollouts.
+\end{itemize}

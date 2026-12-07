@@ -1,0 +1,271 @@
+\section{User's Requirements}
+\label{sec:users_requirements}
+
+\subsection{User's Business Process}
+\label{subsec:business_process}
+
+\subsubsection{Administrator}
+The Administrator logs into the central dashboard to review business performance and execute supervisory governance. The workflow includes auditing draft transactions recorded by store staff, reviewing proof-of-delivery notes from shippers, and officially committing validated records into the immutable Main Ledger. The Administrator monitors customer credit limits, evaluates debt aging, reviews farm biological metrics (FCR, ADG, mortality), configures per-trip driver payment rates, and finalizes dynamic monthly payrolls.
+
+\subsubsection{Staff Users}
+Staff operate at the sales counter and the warehouse. They authenticate into the POS module to look up current stock availability and retail price tiers, record walk-in and credit customer orders into the Draft Ledger, and print temporary draft receipts for cash or pending credit settlements. In the warehouse, they record incoming manufacturer consignments and inspect inventory lots under FIFO dispatch policies. They also consolidate
+pending orders into delivery trips, assign delivery waybills to independent shippers, and record their own daily shift check-in and check-out.
+
+\subsubsection{Farm Worker}
+Farm Workers access a dedicated mobile interface upon entering barn pens. Their daily routine consists of recording the exact number of feed bags distributed to specific pig batches, logging any mortality counts with preliminary clinical observations, submitting quarantine alerts for sick livestock, and logging daily work shift timestamps.
+
+\subsubsection{Independent Shipper}
+Independent Shippers authenticate into the logistics interface to inspect assigned delivery trips. During transit, shippers advance delivery statuses through discrete states (\textit{Dispatched}, \textit{Delivered}, \textit{Mismatched}, \textit{Failed}). Upon completion, they capture photographic Proof of Delivery (PoD) or document physical discrepancies on receiving slips, triggering automated review workflows for the Administrator.
+
+\subsubsection{Customer}
+Customers authenticate via a dedicated self-service portal partition. They track real-time fulfillment statuses of their feed orders, inspect historical sales invoices, verify remaining personal credit balances, and cross-reference debt settlement payment receipts recorded by the store.
+
+\subsection{Functional Requirements}
+\label{subsec:functional_requirements}
+
+\subsubsection{Administrator Users}
+\begin{itemize}
+    \item \textbf{Dual-Ledger Reconciliation and Committal:} The Administrator can review staged transactions in the Draft Ledger and commit validated sales and repayments into the append-only Main Ledger, permanently updating inventory and financial records.
+    \item \textbf{Credit Policy and Debt Governance:} The Administrator can establish customer-specific credit thresholds, inspect debt aging reports, authorize credit-limit overrides, and manage debt recovery plans.
+    \item \textbf{Pricing and Master Inventory Management:} The Administrator can define wholesale/retail tiered pricing formulas, configure unit base prices, and adjust inventory valuation parameters.
+    \item \textbf{Farm Operations and Economic Supervision:} The Administrator can manage barn configurations, track batch biological performance (FCR, ADG, mortality), analyze production costs, and calculate net batch profitability.
+    \item \textbf{Logistics Exception Resolution:} The Administrator can inspect and resolve shipment mismatch reports submitted by shippers, adjust discrepancy quantities, and authorize compensating ledger adjustments.
+    \item \textbf{User Management and RBAC Provisioning:} The Administrator can create and deactivate user accounts, assign roles, reset credentials, and enforce Static Separation of Duties (SSOD).
+    \item \textbf{Dynamic Payroll Authorization:} The Administrator can configure driver per-trip rates, review aggregated work shifts, and approve dynamic multi-tier payroll disbursements.
+\end{itemize}
+
+\subsubsection{Staff Users}
+\begin{itemize}
+    \item \textbf{Point-of-Sale (POS) Order Staging:} Staff can create and modify draft
+    sales orders for walk-in and credit customers, and capture initial payment details
+    within the staging environment prior to administrative approval.
+
+    \item \textbf{Real-Time Stock and Price Lookup:} Staff can look up real-time inventory
+    levels, bag package specifications, and tiered unit pricing across all feed product lines.
+
+    \item \textbf{Warehouse Intake and FIFO Dispatching:} Staff can record manufacturer
+    goods receipts, track expiration dates, and monitor warehouse stock levels enforcing
+    First-In, First-Out picking rules.
+
+    \item \textbf{Trip Consolidation and Waybill Dispatch:} Staff can group pending orders
+    into consolidated truckloads, assign delivery trips to independent shippers, and
+    monitor transit progression.
+
+    \item \textbf{Shift Self-Timekeeping:} Staff can record daily attendance check-ins and
+    check-outs for payroll tracking.
+\end{itemize}
+
+\subsubsection{Farm Worker Users}
+\begin{itemize}
+    \item \textbf{Daily Pen Feeding Logging:} Farm Workers can log the number and type of feed bags distributed to specific barns and pens, automatically linking consumption to the internal batch record.
+    \item \textbf{Mortality and Health Reporting:} Farm Workers can record deceased swine headcounts, describe visible disease symptoms, and submit quarantine alerts.
+    \item \textbf{Worker Timekeeping:} Farm Workers can record work shift attendance directly via their mobile UI.
+\end{itemize}
+
+\subsubsection{Independent Shipper Users}
+\begin{itemize}
+    \item \textbf{Delivery Trip Inspection:} Shippers can view designated trips, order destinations, recipient phone numbers, and physical manifests.
+    \item \textbf{Real-Time Fulfillment State Progression:} Shippers can update delivery statuses across discrete phases: Dispatched, Completed, Mismatched, and Failed.
+    \item \textbf{Proof-of-Delivery and Mismatch Upload:} Shippers can upload photographic evidence of signed delivery receipts or submit note-based discrepancy alerts when customer-received counts do not match the manifest.
+    \item \textbf{Trip Earnings Verification:} Shippers can inspect historical trip logs and view calculated per-trip delivery compensations.
+\end{itemize}
+
+\subsubsection{Customer Users}
+\begin{itemize}
+    \item \textbf{Delivery Transit Tracking:} Customers can view the real-time fulfillment status of pending feed deliveries, assigned driver contact information, and estimated arrival windows.
+    \item \textbf{Invoice and Debt History Inspection:} Authenticated customers can view their personal billing history, itemized draft and official invoices, recorded partial debt payments, and current outstanding credit balance.
+\end{itemize}
+
+\subsection{Non-functional Requirements}
+\label{subsec:non_functional_requirements}
+
+\begin{itemize}
+    \item \textbf{Reliability and Availability (NFR-01):} The core services (Dual-Ledger API, Inventory Dispatch, and Feeding Logs) shall achieve an operational availability of at least 99.5\% during business hours, backed by automatic database reconnection and retry queues.
+    \item \textbf{Data Immutability and Financial Integrity (NFR-02):} The Main Ledger shall strictly enforce append-only ACID transactions. Once committed, transactions cannot be updated or deleted; any modifications must occur via compensating debit/credit journal entries with cryptographic audit trails.
+    \item \textbf{Scalability and Modularity (NFR-03):} The backend architecture shall follow Domain-Driven Design (DDD) principles structured as a Modular Monolith in Java Spring Boot across decoupled contexts (Commerce \& Ledger, Farm Operations, HR \& Payroll, Logistics), guaranteeing cross-domain ACID consistency while enabling clean future extensions for IoT sensors and AI growth models.
+    \item \textbf{Performance and Latency (NFR-04):} Operational transaction processing endpoints (POS order drafts, barn log submissions) shall return responses within 500 milliseconds under regular network loads. The frontend SPA client bundle shall achieve initial render within 2.0 seconds on standard 4G mobile networks.
+    \item \textbf{Security and Access Control (NFR-05):} The system shall implement stateless JWT authentication (HMAC-SHA256) with dual-channel token delivery (\texttt{Authorization: Bearer} header and \texttt{HttpOnly}, \texttt{SameSite=Lax} cookie), adaptive \texttt{BCrypt} password hashing, automated 5-attempt brute-force account lockout, and Static Separation of Duties (SSoD) preventing non-administrative roles from committing Main Ledger entries.
+    \item \textbf{Usability and Accessibility (NFR-06):} The web and mobile interfaces shall be responsive across desktop and handheld devices, incorporating simplified inputs, high visual contrast, and streamlined single-action forms optimized for field workers and delivery drivers.
+\end{itemize}
+
+\subsection{Data Requirements}
+\label{subsec:data_requirements}
+
+The Pigit platform handles structured, semi-structured, and binary transactional data across commercial and agricultural operations:
+\begin{itemize}
+    \item \textbf{Relational Operational Data:} Stored in \textbf{MySQL 8.0+} (InnoDB engine), including user accounts and roles, customer credit profiles (with integer \texttt{BIGINT} VND monetary precision), lot-level feed inventory with generated FIFO expiry dates, append-only stock movement and financial ledgers (\texttt{draft\_ledgers}, \texttt{main\_ledgers}, \texttt{ledger\_audit\_logs}), swine batch allocations and health/mortality records, shift timesheets, payrolls, and multi-stop logistics trips.
+    \item \textbf{Binary and Media References:} Proof-of-delivery (PoD) receipts, discrepancy notes, and clinical symptom attachments managed via external object/media storage URIs linked to transactional records without bloating relational tables.
+    \item \textbf{Data Validation and Sanitization:} All incoming requests shall undergo schema validation, numeric range checks (preventing negative feed weights or impossible headcounts), timestamp normalization (UTC internally, localized for reporting), and SQL/HTML injection sanitization.
+    \item \textbf{Backup and Retention SLA:} Automated daily incremental backups and weekly full database snapshots shall be maintained with a Point-In-Time Recovery (PITR) window of 30 days and an RTO (Recovery Time Objective) of under 2 hours.
+\end{itemize}
+
+\subsection{Functional Requirement Analysis}
+\label{subsec:fr_analysis}
+
+\subsubsection{Administrator}
+
+\begin{xltabular}{\textwidth}{|l|X|c|c|c|}
+% 1. Tiêu đề và Header cho trang đầu tiên
+\caption{Functional requirements for Administrator users} \label{tab:fr_admin} \\
+\hline
+\textbf{ID} & \textbf{Requirements} & \textbf{Prio.} & \textbf{Doable} & \textbf{Testable} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo (giúp người đọc nắm ngữ cảnh)
+\endhead
+
+% 3. Footer ở cuối trang trước khi bị ngắt
+\hline
+\endfoot
+
+% 4. Đường kẻ kết thúc ở trang cuối cùng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu các dòng của bảng
+FR-ADM-01 & Secure login with MFA and role verification; full audit trail logging & High & Yes & Yes \\ \hline
+FR-ADM-02 & Review Draft Ledger and commit validated records into immutable Main Ledger & High & Yes & Yes \\ \hline
+FR-ADM-03 & Configure customer credit limits, view debt aging, and manage debt recovery & High & Yes & Yes \\ \hline
+FR-ADM-04 & Configure product master pricing formulas and wholesale/retail tier rules & High & Yes & Yes \\ \hline
+FR-ADM-05 & Manage barn facilities, monitor swine batch life-cycle, and view FCR/ADG analytics & High & Yes & Yes \\ \hline
+FR-ADM-06 & Review and reconcile delivery discrepancies/mismatches reported by shippers & High & Yes & Yes \\ \hline
+FR-ADM-07 & Manage user accounts, role lifecycle, and RBAC permissions & High & Yes & Yes \\ \hline
+FR-ADM-08 & Configure daily driver per-trip rates and authorize dynamic payroll runs & High & Yes & Yes \\ \hline
+FR-ADM-09 & Generate balance sheets, farm economic profitability, and cash flow reports & High & Yes & Yes \\ \hline
+\end{xltabular}
+
+\subsubsection{Staff (Store and Warehouse Staff)}
+
+\begin{xltabular}{\textwidth}{|l|X|c|c|c|}
+% 1. Tiêu đề và Header cho trang đầu tiên
+\caption{Functional requirements for Staff users} 
+\label{tab:fr_staff} \\
+\hline
+\textbf{ID} & \textbf{Requirements} & \textbf{Prio.} & \textbf{Doable} & \textbf{Testable} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo (giúp người đọc nắm ngữ cảnh)
+\endhead
+
+% 3. Footer ở cuối trang trước khi bị ngắt
+\hline
+\endfoot
+
+% 4. Đường kẻ kết thúc ở trang cuối cùng
+\hline
+\endlastfoot
+
+% 5. Dữ liệu các dòng của bảng
+FR-STF-01 & Authenticate with RBAC credentials; access storefront and warehouse modules & High & Yes & Yes \\ \hline
+FR-STF-02 & Create and modify draft sales orders and record cash receipts in staging ledger & High & Yes & Yes \\ \hline
+FR-STF-03 & Query real-time product stock availability, package sizes, and price tiers & High & Yes & Yes \\ \hline
+FR-STF-04 & Record warehouse intake lots and enforce FIFO dispatch picking recommendations & High & Yes & Yes \\ \hline
+FR-STF-05 & Consolidate pending orders into vehicle trips and assign waybills to shippers & High & Yes & Yes \\ \hline
+FR-STF-06 & Submit personal shift check-in and check-out attendance records & Med & Yes & Yes \\ \hline
+\end{xltabular}
+
+\subsubsection{Farm Worker}
+
+\begin{xltabular}{\textwidth}{|l|X|c|c|c|}
+% 1. Tiêu đề và Header cho trang đầu tiên
+\caption{Functional requirements for Farm Worker users} \label{tab:fr_farm} \\
+\hline
+\textbf{ID} & \textbf{Requirements} & \textbf{Prio.} & \textbf{Doable} & \textbf{Testable} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo (giúp người đọc nắm ngữ cảnh)
+\endhead
+
+% 3. Footer ở cuối trang trước khi bị ngắt
+\endfoot
+
+% 4. Đường kẻ kết thúc ở trang cuối cùng
+\endlastfoot
+
+% 5. Dữ liệu các dòng của bảng
+FR-WRK-01 & Authenticate via simplified mobile interface & High & Yes & Yes \\ \hline
+FR-WRK-02 & Log daily feed bag distributions by barn, pen, and batch identifier & High & Yes & Yes \\ \hline
+FR-WRK-03 & Record swine mortality headcounts and enter visible disease symptoms & High & Yes & Yes \\ \hline
+FR-WRK-04 & Trigger immediate clinical quarantine alerts for Administrator review & High & Yes & Yes \\ \hline
+FR-WRK-05 & Record daily shift attendance timestamps & Med & Yes & Yes \\ \hline
+\end{xltabular}
+
+\subsubsection{Independent Shipper}
+
+\begin{xltabular}{\textwidth}{|l|X|c|c|c|}
+% 1. Tiêu đề và Header cho trang đầu tiên
+\caption{Functional requirements for Independent Shipper users} \label{tab:fr_shipper} \\
+\hline
+\textbf{ID} & \textbf{Requirements} & \textbf{Prio.} & \textbf{Doable} & \textbf{Testable} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo (giúp người đọc nắm ngữ cảnh)
+\endhead
+
+% 3. Footer ở cuối trang trước khi bị ngắt
+\endfoot
+
+% 4. Đường kẻ kết thúc ở trang cuối cùng
+\endlastfoot
+
+% 5. Dữ liệu các dòng của bảng
+FR-SHP-01 & Authenticate and inspect assigned delivery trips and waybill destinations & High & Yes & Yes \\ \hline
+FR-SHP-02 & Update delivery state transitions (Dispatched, Delivered, Mismatched, Failed) & High & Yes & Yes \\ \hline
+FR-SHP-03 & Upload photographic Proof of Delivery (PoD) upon successful fulfillment & High & Yes & Yes \\ \hline
+FR-SHP-04 & Report delivery quantity discrepancies and upload receiving notes & High & Yes & Yes \\ \hline
+FR-SHP-05 & Inspect personal completed trip history and trip-based compensation summaries & Med & Yes & Yes \\ \hline
+\end{xltabular}
+
+\subsubsection{Customer}
+
+\begin{xltabular}{\textwidth}{|l|X|c|c|c|}
+% 1. Tiêu đề và Header cho trang đầu tiên
+\caption{Functional requirements for Customer users} \label{tab:fr_customer} \\
+\hline
+\textbf{ID} & \textbf{Requirements} & \textbf{Prio.} & \textbf{Doable} & \textbf{Testable} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo (giúp người đọc nắm ngữ cảnh)
+\endhead
+
+% 3. Footer ở cuối trang trước khi bị ngắt
+\endfoot
+
+% 4. Đường kẻ kết thúc ở trang cuối cùng
+\endlastfoot
+
+% 5. Dữ liệu các dòng của bảng
+FR-CUS-01 & Securely authenticate into customer self-service portal & High & Yes & Yes \\ \hline
+FR-CUS-02 & Track real-time delivery status, vehicle info, and arrival estimates & High & Yes & Yes \\ \hline
+FR-CUS-03 & View historical sales invoices and itemized delivery manifests & High & Yes & Yes \\ \hline
+FR-CUS-04 & Inspect personal outstanding credit balance and debt settlement history & High & Yes & Yes \\ \hline
+\end{xltabular}
+
+\subsubsection{Non-functional Requirement Analysis}
+
+\begin{xltabular}{\textwidth}{|l|X|c|c|c|}
+% 1. Tiêu đề và Header cho trang đầu tiên
+\caption{Non-functional requirements of the Pigit system} \label{tab:nfr_analysis} \\
+\hline
+\textbf{ID} & \textbf{Requirements} & \textbf{Prio.} & \textbf{Doable} & \textbf{Testable} \\ \hline
+\endfirsthead
+
+% 2. Header lặp lại ở đầu trang tiếp theo (giúp người đọc nắm ngữ cảnh)
+\endhead
+
+% 3. Footer ở cuối trang trước khi bị ngắt
+\endfoot
+
+% 4. Đường kẻ kết thúc ở trang cuối cùng
+\endlastfoot
+
+% 5. Dữ liệu các dòng của bảng
+NFR-01 & Reliability: 99.5\% operational uptime; automatic connection retries & High & Yes & Yes \\ \hline
+NFR-02 & Integrity: Append-only Main Ledger; ACID transactions; cryptographic audit log & High & Yes & Yes \\ \hline
+NFR-03 & Modularity: DDD Modular Monolith in Spring Boot; extensible for IoT and AI & High & Yes & Yes \\ \hline
+NFR-04 & Performance: API latency $<$ 500ms; SPA initial render $<$ 2.0s over 4G & High & Yes & Yes \\ \hline
+NFR-05 & Security: Stateless JWT + HttpOnly cookies; BCrypt; brute-force lockout; SSoD RBAC & High & Yes & Yes \\ \hline
+NFR-06 & Usability: Responsive cross-device UI; high contrast; simplified mobile forms & High & Yes & Yes \\ \hline
+\end{xltabular}
+    
+    

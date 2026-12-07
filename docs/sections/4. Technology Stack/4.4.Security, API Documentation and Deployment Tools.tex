@@ -1,0 +1,12 @@
+\section{Security, API Documentation, and Deployment Tools}
+\label{sec:tech_security_devops}
+
+To complete an enterprise-ready engineering workflow around the core React, Spring Boot, and MySQL stack, Pigit integrates specialized libraries and infrastructure tools across authentication security, API contract governance, and reproducible deployment:
+
+\begin{itemize}
+    \item \textbf{Spring Security 6, JJWT (v0.12.6), and BCrypt:} Rather than relying on stateful server sessions, Pigit combines \texttt{spring-boot-\allowbreak starter-\allowbreak security} \cite{spring_security_docs} with the \texttt{io.\allowbreak jsonwebtoken} (JJWT) library \cite{jones2015json}. User passwords are salted and hashed using adaptive \texttt{BCrypt\allowbreak Password\allowbreak Encoder} (cost factor 10), while authenticated sessions issue HMAC-SHA256 signed JWTs transported simultaneously via \texttt{HttpOnly}, \texttt{SameSite=Lax} cookies (\texttt{pigit\_token}) and \texttt{Authorization: Bearer} headers. Method-level \texttt{@PreAuthorize} guards enforce granular role checks at every controller boundary, complemented by database-backed live account revocation and 5-attempt brute-force lockouts.
+
+    \item \textbf{Springdoc OpenAPI 3 (v2.6.0 / Swagger UI):} Maintaining synchronization between frontend React views and 46 backend REST endpoints requires machine-readable interface specifications. Integrating \texttt{springdoc-\allowbreak openapi-\allowbreak starter-\allowbreak webmvc-ui} automatically introspects Spring MVC annotations to generate OpenAPI v3.1 JSON schemas (\texttt{/v3/\allowbreak api-docs}) and an interactive Swagger UI console (\texttt{/swagger-ui/\allowbreak index.html}) \cite{openapi_spec}, accelerating integration testing across roles without manual specification drift.
+
+    \item \textbf{Docker, Docker Compose, and Nginx:} Family-owned agricultural enterprises require low-maintenance, reproducible deployments that run identically across developer laptops and production Linux virtual private servers (VPS). Packaging the Vite static SPA behind an \textbf{Nginx} reverse proxy alongside containerized \textbf{Spring Boot (JRE 21)} and \textbf{MySQL 8.0} services via \textbf{Docker Compose} \cite{docker_docs} isolates runtime dependencies, secures internal database ports within a private container network, and simplifies automated daily database backups.
+\end{itemize}

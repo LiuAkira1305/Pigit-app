@@ -1,0 +1,23 @@
+\section{Stakeholders and User Role Analysis}
+\label{sec:stakeholders_roles}
+
+The Pigit platform serves an integrated family-run agribusiness combining retail/wholesale animal feed distribution with multi-barn commercial swine production. System stakeholders are classified into \textit{direct operational actors}---who actively authenticate and transact within the platform---and \textit{indirect stakeholders} who impose supply-chain or regulatory constraints. Because actors vary substantially in technical literacy, working environments, and financial authority, each role is justified alongside its tailored ergonomic and security boundaries.
+
+\subsection{Direct Operational Actors and User Justification}
+\begin{itemize}
+    \item \textbf{Administrator (Business Owner / General Manager --- Primary Decision-Maker):} Exercises sovereign authority across commercial finance, livestock supervision, human resources, and system governance. As the sole party accountable for enterprise cash flow and bad-debt exposure, the Administrator requires desktop analytical dashboards, immutable audit logs, and exclusive write/commit privileges over the \textit{Main Ledger} (\texttt{main\_ledgers}), customer credit ceilings ($\theta_u$), product pricing, daily shipper trip rates, and monthly payroll finalizations.
+
+    \item \textbf{Store and Warehouse Staff (Sales Clerks \& Senior Supervisors --- Operational Users):} Operate at the storefront counter and central feed warehouse, executing high-frequency customer orders, recording incoming manufacturer consignments under First-In, First-Out (FIFO) lot tracking, consolidating truck manifests, and submitting shift attendance. To prevent internal revenue leakage or unauthorized debt manipulation, Staff interfaces prioritize rapid Point-of-Sale (POS) staging into the \textit{Draft Ledger} (\texttt{draft\_ledgers}) while structurally barring direct modifications to finalized financial records. Within the physical database, this operational group is further refined into \texttt{SENIOR\_STAFF} (authorized for warehouse intake, trip creation, and draft staging) and \texttt{COMPANY\_STAFF} (counter sales and shift logging).
+
+    \item \textbf{Farm Workers (Barn Laborers \& Livestock Attendants --- Field Operators):} Work directly inside swine barns and pens, often possessing limited digital literacy and operating smartphones one-handed in humid, dusty rural environments. Their access is strictly scoped to assigned farms (\texttt{employee\_farms}) through high-contrast, mobile-first forms for routine data capture: logging daily feed bag allocations per pen, recording swine mortality counts, and reporting clinical disease symptoms. Commercial pricing, customer identities, and financial ledgers are completely hidden from this role.
+
+    \item \textbf{Independent Shippers (Contract Truck Drivers --- Logistics Partners):} Non-salaried delivery partners compensated on a dynamic per-trip basis rather than fixed monthly wages. Operating outdoors during multi-stop rural deliveries, Shippers interact exclusively with assigned trip manifests (\texttt{trips}, \texttt{trip\_stops}), updating stop statuses (\textit{Delivered}, \textit{Mismatched}, \textit{Failed}), submitting Proof of Delivery (PoD) or quantity discrepancy notes, and reviewing personal trip compensation statements without visibility into broader store finances.
+
+    \item \textbf{Customers (Satellite Farms \& Retail Farmers --- Secondary Beneficiaries):} External livestock farmers and Tier-1 dealers who purchase compound feed primarily on extended rearing-cycle credit (4--5 months) via telephone or online portal. Provisioned with a read-only self-service portal partition linked to their debtor profile, Customers gain transparent visibility into active truck delivery timelines, itemized historical invoices, partial repayment receipts, and rolling outstanding debt balances $L_u(t)$, eliminating disputes associated with handwritten notebooks.
+\end{itemize}
+
+\subsection{Indirect Supply Chain and Regulatory Stakeholders}
+\begin{itemize}
+    \item \textbf{Local Agricultural and Veterinary Authorities:} Provincial and district animal husbandry departments requiring traceable records of epidemic outbreaks, quarantine isolation interventions, and compound feed batch origins.
+    \item \textbf{Commercial Feed Manufacturers and Upstream Wholesalers:} Industrial feed producers (e.g., C.P., Cargill, De Heus, Masan Anco) supplying bagged feed lots with manufacturing dates, shelf-life constraints, and wholesale cost structures.
+\end{itemize}

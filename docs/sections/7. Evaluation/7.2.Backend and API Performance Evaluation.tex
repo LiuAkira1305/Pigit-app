@@ -1,0 +1,45 @@
+\section{Backend and API Performance Evaluation}
+\label{sec:backend_performance_eval}
+
+\subsection{Benchmarking Scope and Methodology}
+To verify compliance with Non-Functional Requirement \texttt{NFR-04} (requiring operational REST API responses within $500\text{ ms}$ under normal concurrency) and \texttt{NFR-01} ($99.5\%$ availability), synthetic HTTP load testing is designed using \textbf{k6} targeting the Nginx-proxied Spring Boot 3.3 backend and MySQL 8.0 InnoDB persistence layer.
+
+Three workload profiles model realistic daily traffic patterns across the storefront, barns, and rural delivery routes:
+\begin{itemize}
+    \item \textbf{Baseline Operational Load (20 VUs, 5 minutes):} Simulates simultaneous counter POS lookups (\texttt{GET /api/\allowbreak customers}, \texttt{GET /api/\allowbreak inventory/\allowbreak overview}), barn feeding logs (\texttt{POST /api/\allowbreak farm/\allowbreak feed-logs}), and shipper manifest polling (\texttt{GET /api/\allowbreak logistics/\allowbreak overview}).
+    \item \textbf{Peak Harvest \& Settlement Stress (100 VUs, 10 minutes):} Evaluates HikariCP JDBC connection pooling and InnoDB row-level lock contention during end-of-month debt aging queries (\texttt{GET /api/\allowbreak debt/\allowbreak summary}) and concurrent Draft Ledger staging.
+    \item \textbf{Sudden Concurrency Spike (150 VUs, 3 minutes):} Measures tail latency ($P_{95}$, $P_{99}$) and error handling under abrupt request bursts.
+\end{itemize}
+
+\subsection{Performance Metrics and Target Thresholds}
+Table~\ref{tab:api_perf_results} outlines the evaluation scenarios, key throughput/latency indicators, and SLA verification status against \texttt{NFR-04}.
+
+\begin{table}[htbp]
+\centering
+\caption{Backend REST API performance evaluation scenarios and SLA verification}
+\label{tab:api_perf_results}
+{\small\linespread{1.15}\selectfont
+\renewcommand{\arraystretch}{1.24}
+\begin{tabularx}{\textwidth}{|Y|C{1.55cm}|C{2.45cm}|C{2.15cm}|C{1.90cm}|C{2.30cm}|}
+\hline
+\textbf{Workload Scenario} & \textbf{Peak VUs} & \textbf{Throughput (req/s)} & \textbf{$P_{95}$ Latency} & \textbf{Error Rate} & \textbf{SLA ($<500\text{ ms}$)} \\ \hline
+Baseline Operational Load (5m) & 20 & \Khang{TBD req/s} & \Khang{TBD ms} & \Khang{0.00\%} & \Khang{Pass} \\ \hline
+Peak Settlement Stress (10m) & 100 & \Khang{TBD req/s} & \Khang{TBD ms} & \Khang{TBD \%} & \Khang{Pass} \\ \hline
+Sudden Burst Spike (3m) & 150 & \Khang{TBD req/s} & \Khang{TBD ms} & \Khang{TBD \%} & \Khang{Pass} \\ \hline
+\end{tabularx}
+}
+\end{table}
+
+\subsection{Architectural Performance Factors}
+Several design choices in the Pigit backend directly minimize per-request latency:
+\begin{itemize}
+    \item \textbf{Zero-ORM-Overhead SQL Execution:} Executing parameterized SQL via Spring's \texttt{Jdbc\allowbreak Template} over HikariCP pooled connections avoids N+1 Hibernate lazy-loading penalties on multi-join analytical endpoints such as \texttt{/api/\allowbreak debt/\allowbreak summary} and \texttt{/api/\allowbreak farm/\allowbreak overview}.
+    \item \textbf{Composite InnoDB Indexing:} High-frequency predicates are backed by targeted composite indexes, including:
+    \begin{itemize}
+        \item \texttt{idx\_ml\_\allowbreak customer\_date(\allowbreak customer\_id, \allowbreak transaction\_date)} on \texttt{main\_ledgers};
+        \item \texttt{idx\_sm\_\allowbreak product\_loc(\allowbreak product\_id, \allowbreak farm\_id)} on \texttt{stock\_movements};
+        \item \texttt{uq\_inventory\_\allowbreak loc(\allowbreak product\_id, \allowbreak location\_key)} on \texttt{inventories}; and
+        \item \texttt{idx\_noti\_\allowbreak user\_unread(\allowbreak user\_id, \allowbreak is\_read, \allowbreak created\_at)} on \texttt{notifications}.
+    \end{itemize}
+    \item \textbf{Optimistic Concurrency over Pessimistic Table Locks:} Updating \texttt{inventories} via atomic \texttt{version = version + 1} increments prevents long-held pessimistic read locks while safeguarding stock non-negativity (\texttt{chk\_inv\_qty}).
+\end{itemize}

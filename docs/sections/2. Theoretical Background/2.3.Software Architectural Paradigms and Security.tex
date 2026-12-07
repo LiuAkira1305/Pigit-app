@@ -1,0 +1,70 @@
+\section{Software Architectural Paradigms and Security}
+\label{sec:software_architecture_security}
+
+\subsection{Domain-Driven Design (DDD) and Modular Monolith Architecture}
+\label{subsec:ddd_modularity}
+
+\noindent To manage the business complexity of enterprise resource planning (ERP) and Management Information Systems integrating heterogeneous operational domains, modern software engineering adopts the strategic principles of Domain-Driven Design (DDD) \cite{evans2003domain}. Rather than allowing business rules to blur into an unstructured codebase, DDD decomposes complex organizational workflows into logically isolated \textit{Bounded Contexts}, each governed by an explicit ubiquitous language and strict domain invariants.
+\vspace{0.5cm}
+
+\begin{itemize}
+    \item \textbf{Bounded Contexts and Modular Monolith Realization:} For small-to-medium enterprises requiring strict cross-module ACID transactional consistency---such as atomic synchronization between warehouse stock movements, order fulfillment, and financial ledgers---deploying DDD bounded contexts within a \textit{Modular Monolith} avoids the distributed transaction overhead and operational complexity of microservices while preserving clear architectural boundaries \cite{evans2003domain}, \cite{silberschatz2020database}.
+    \item \textbf{Layered Abstraction and Data Transfer Objects (DTOs):} Within each domain boundary, presentation concerns, business rules, and data persistence are separated across distinct architectural layers (Controller, Service, and Data Access/Repository). External and inter-module communication is mediated via explicit interface contracts and serialized DTOs, preventing internal persistence schemas from leaking to client applications \cite{evans2003domain}.
+\end{itemize}
+
+\subsection{Role-Based Access Control (RBAC) and Separation of Duties}
+\label{subsec:rbac}
+
+\noindent Ensuring data confidentiality, financial integrity, and accountability is a foundational requirement in multi-actor enterprise systems. Role-Based Access Control (RBAC) restricts system operations based on the organizational roles assigned to individual users rather than managing ad-hoc per-user access lists \cite{sandhu1996role}, \cite{ferraiolo2001proposed}.
+\vspace{0.5cm}
+
+\noindent Grounded in the \textit{Principle of Least Privilege}, RBAC guarantees that each actor receives only the minimum set of permissions necessary to execute their designated responsibilities \cite{ferraiolo1992role}, \cite{saltzer1975protection}. Formally, under the ANSI/NIST standard model ($\text{RBAC}_0$) \cite{ferraiolo2001proposed}, the authorization state of an information system is represented as a six-tuple:
+\begin{equation}
+    \text{RBAC} = \langle \mathcal{U}, \mathcal{R}, \mathcal{P}, \mathcal{S}, \mathcal{UA}, \mathcal{PA} \rangle
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathcal{U} = \{u_1, u_2, \dots, u_n\}$ is the finite set of system users.
+    \item $\mathcal{R} = \{r_1, r_2, \dots, r_m\}$ is the finite set of organizational roles.
+    \item $\mathcal{P} = \mathcal{O} \times \mathcal{A}$ denotes the set of permissions formed by the Cartesian product of protected domain objects $\mathcal{O}$ and permissible operations $\mathcal{A} \subseteq \{\texttt{Create}, \texttt{Read}, \texttt{Update}, \texttt{Delete}, \texttt{Commit}\}$.
+    \item $\mathcal{S}$ denotes the set of active authenticated sessions.
+    \item $\mathcal{UA} \subseteq \mathcal{U} \times \mathcal{R}$ defines the user-to-role assignment relation.
+    \item $\mathcal{PA} \subseteq \mathcal{P} \times \mathcal{R}$ defines the permission-to-role assignment relation.
+\end{itemize}
+
+\noindent Evaluating whether an authenticated user $u \in \mathcal{U}$ is authorized to perform operation $a \in \mathcal{A}$ on protected resource $o \in \mathcal{O}$ reduces to the predicate:
+\begin{equation}
+    \text{Authorize}(u, o, a) \iff \exists r \in \mathcal{R} : (u, r) \in \mathcal{UA} \land ((o, a), r) \in \mathcal{PA}
+\end{equation}
+
+\noindent Beyond basic privilege scoping, enterprise financial systems incorporate \textit{Static Separation of Duties (SSoD)} constraints to prevent internal fraud, unauthorized debt write-offs, and unverified ledger mutations \cite{ferraiolo2001proposed}, \cite{fowler2003accounting}. Formally, mutually exclusive role sets $R_{\text{conflict}} \subseteq \mathcal{R}$ enforce that no single identity can simultaneously initiate a staging transaction and exercise final accounting approval:
+\begin{equation}
+    \forall u \in \mathcal{U}, \quad |\{r \in \mathcal{R} : (u, r) \in \mathcal{UA}\} \cap R_{\text{conflict}}| \le 1
+\end{equation}
+Combined with append-only accounting patterns \cite{fowler2003accounting}, \cite{lemieux2016typography}---wherein historical records are immutable and corrections require explicit compensating entries---RBAC and SSoD establish a verifiable chain of custody across commercial and operational workflows.
+
+\subsection{Stateless Token-Based Authentication}
+\label{subsec:stateless_auth}
+
+\noindent Modern web backends decouple client sessions from server memory by adopting stateless cryptographic tokens standardized as JSON Web Tokens (JWT, RFC 7519) \cite{jones2015json}. Integrity and authenticity of encoded identity and role claims are verified via Hash-based Message Authentication Codes (HMAC-SHA256):
+\begin{equation}
+    \text{Signature} = \text{HMAC-SHA256}\Big(\text{Base64Url}(\text{Header}) + \text{"."} + \text{Base64Url}(\text{Payload}),\ K_{\text{secret}}\Big)
+    \label{eq:jwt_signature}
+\end{equation}
+
+\noindent To defend against both Cross-Site Scripting (XSS) token exfiltration and Cross-Site Request Forgery (CSRF) attacks across heterogeneous desktop and mobile browser clients, production systems combine cryptographic password hashing (e.g., adaptive \texttt{BCrypt} work factors), brute-force account lockout thresholds, and hardened cookie transport attributes (\texttt{HttpOnly}, \texttt{SameSite=Lax}, and \texttt{Secure}) alongside standard \texttt{Authorization: Bearer} headers \cite{jones2015json}.
+
+\subsection{Single Page Application (SPA) Paradigm and Reactive UI}
+\label{subsec:spa_paradigm}
+
+\noindent Traditional Multi-Page Applications (MPAs) require a synchronous server round-trip and full HTML document reconstruction on every user interaction \cite{mikowski2014single}. In contrast, the Single Page Application (SPA) paradigm delivers a compiled static application shell once during initial bootstrap and executes subsequent view transitions client-side \cite{mikowski2014single}:
+\begin{itemize}
+    \item \textbf{Client-Side Routing:} Intercepts URL transitions via the HTML5 History API, dynamically mounting view components and enforcing client-side role guards without full page reloads \cite{mikowski2014single}.
+    \item \textbf{Asynchronous RESTful Data Exchange:} Decouples presentation from persistence by exchanging compact JSON payloads over stateless HTTP endpoints \cite{fielding2000architectural}.
+    \item \textbf{Declarative Virtual DOM Reconciliation:} Models the user interface as a deterministic projection of application state:
+    \begin{equation}
+        \text{View} = f(\text{State})
+        \label{eq:reactive_view}
+    \end{equation}
+    When operational state mutates, virtual tree-diffing algorithms patch only the affected DOM nodes \cite{mikowski2014single}, minimizing cellular bandwidth consumption and delivering responsive feedback on low-powered smartphones in rural field environments.
+\end{itemize}
