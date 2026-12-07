@@ -123,7 +123,7 @@ cd backend
 ## 4. Lộ trình & Checklist theo từng Module
 
 - [ ] **`identity`**: Đưa `JdbcTemplate` ra khỏi `AuthService`, `UserAdminService`, `IdentityApiImpl` sang `infrastructure/` (có thể dùng JPA cho `User`/`Role`); thêm DTO + Swagger cho `AuthController`, `UserController`.
-- [ ] **`customer`**: Đã tách `CustomerRepository`; cần bổ sung DTO + Swagger cho `CustomerController`, `PortalController`, chuyển CRUD khách hàng sang JPA và giữ MySQL View (`v_customer_balances`, `v_customer_purchases`) ở `JdbcTemplate` (kèm xử lý N+1 ở `listActiveWithBalances`).
+- [x] **`customer`**: Đã tách `CustomerRepository`; cần bổ sung DTO + Swagger cho `CustomerController`, `PortalController`, chuyển CRUD khách hàng sang JPA và giữ MySQL View (`v_customer_balances`, `v_customer_purchases`) ở `JdbcTemplate` (kèm xử lý N+1 ở `listActiveWithBalances`).
 - [ ] **`notification`**: Đưa `JdbcTemplate` ra khỏi `NotificationInboxService`, `NotificationApiImpl` sang `infrastructure/` (JPA cho bảng `notifications`); thêm DTO + Swagger cho `NotificationController`.
 - [ ] **`farm`**: Thêm DTO + Swagger cho `FarmController`; cân nhắc JPA cho CRUD chuồng/trại trong `FarmRepository`.
 - [ ] **`hr`**: Thêm DTO + Swagger cho `HrController`; tách query `trips` ở dòng `TODO(shipping)` trong `HrRepository` sang `ShippingApi` khi hoàn thiện read-model.
