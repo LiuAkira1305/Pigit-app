@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api")
+@RequestMapping("/api/users")
 public class UserController {
 
     private final UserAdminService userAdminService;
@@ -20,13 +20,13 @@ public class UserController {
         this.userAdminService = userAdminService;
     }
 
-    @GetMapping("/users")
+    @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public List<Map<String, Object>> listUsers() {
         return userAdminService.listUsers();
     }
 
-    @PostMapping("/users")
+    @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> createUser(
             @AuthenticationPrincipal UserPrincipal admin,
@@ -36,7 +36,7 @@ public class UserController {
         return userAdminService.createUser(admin, body, request);
     }
 
-    @PatchMapping("/users/{id}/toggle-active")
+    @PatchMapping("/{id}/toggle-active")
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> toggleActive(
             @AuthenticationPrincipal UserPrincipal admin,
@@ -46,7 +46,7 @@ public class UserController {
         return userAdminService.toggleActive(admin, id, request);
     }
 
-    @PostMapping("/users/{id}/reset-password")
+    @PostMapping("/{id}/reset-password")
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> resetPassword(
             @AuthenticationPrincipal UserPrincipal admin,

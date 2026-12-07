@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api")
+@RequestMapping("/api/notifications")
 public class NotificationController {
 
     private final NotificationInboxService notificationInboxService;
@@ -18,17 +18,17 @@ public class NotificationController {
         this.notificationInboxService = notificationInboxService;
     }
 
-    @GetMapping("/notifications")
+    @GetMapping
     public List<Map<String, Object>> myNotifications(@AuthenticationPrincipal UserPrincipal principal) {
         return notificationInboxService.listForUser(principal.userId());
     }
 
-    @PostMapping("/notifications/read-all")
+    @PostMapping("/read-all")
     public Map<String, Object> markAllRead(@AuthenticationPrincipal UserPrincipal principal) {
         return notificationInboxService.markAllRead(principal.userId());
     }
 
-    @PatchMapping("/notifications/{id}/read")
+    @PatchMapping("/{id}/read")
     public Map<String, Object> markOneRead(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
         return notificationInboxService.markOneRead(principal.userId(), id);
     }

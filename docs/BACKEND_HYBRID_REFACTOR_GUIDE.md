@@ -1,171 +1,151 @@
-# Hướng dẫn Chuẩn hóa Backend Pigit theo Kiến trúc Hybrid Thực dụng
+# Hướng dẫn Chuẩn hóa Backend Pigit theo Kiến trúc Modular Monolith + Hybrid
 
-Tài liệu này tổng hợp bối cảnh hiện tại, kiến trúc mục tiêu và lộ trình từng bước để tiếp tục chuẩn hóa backend Spring Boot (`Pigit-app/backend`) sang mô hình **Hybrid thực dụng** (giữ nguyên MySQL + Views/Triggers nhưng tách rõ DTO, Service, Repository và đồng bộ Swagger UI).
-
----
-
-## 1. Bối cảnh hiện tại của dự án
-
-Sau khi xử lý merge conflict, backend đang ở trạng thái sau:
-
-- **Database**: MySQL (`farm_management`), sử dụng `jpa.hibernate.ddl-auto: ${JPA_DDL_AUTO:none}` cùng các MySQL Views (`v_customer_balances`, `v_customer_purchases`) và Triggers (như khóa `append-only` trên `main_ledgers`, constraint `chk_inv_qty`).
-- **Security & JWT đang chạy thực tế**:
-  - `SecurityConfig.java` dùng `JwtAuthFilter`, `JwtAuthenticationEntryPoint`, `CustomAccessDeniedHandler` và `CorsConfig`.
-  - `JwtAuthFilter` xác thực qua header `Authorization: Bearer ...` hoặc cookie `pigit_token`, đặt `UserPrincipal` vào `SecurityContextHolder`.
-  - Lưu ý: vẫn còn tồn tại song song bộ class từ nhánh cũ (`JwtTokenProvider`, `JwtAuthenticationFilter`, `CustomUserDetails`, `AuthServiceImpl`) cần dọn/hợp nhất khi chuẩn hóa `AuthController`.
-- **Exception & API Response**:
-  - `GlobalExceptionHandler.java` trả về `ApiResponse<Void>`.
-  - `ApiResponse.java` đã có cả field `message` và `error` để tương thích đồng thời với Swagger UI và `frontend/src/services/api.js` (đọc `data.error`).
-- **Controllers hiện có**:
-  - Đã có Swagger `@Tag` / `@Operation`: `AuthController`, `HealthCheckController`.
-  - Chưa tách DTO/Service/Repository và chưa gắn Swagger: `UserController`, `CustomerController`, `InventoryController`, `LedgerController`, `LogisticsController`, `FarmController`, `HrController`, `PortalController`.
+Tài liệu này tổng hợp hiện trạng thực tế của `Pigit-app/backend` sau khi chuyển sang **Modular Monolith** (`com.pigit.*`) và hướng dẫn lộ trình áp dụng mô hình **Hybrid thực dụng** (kết hợp Spring Data JPA + `JdbcTemplate` cho SQL/Views phức tạp, kèm DTO validation và Swagger UI) mà vẫn giữ nguyên ranh giới module của Spring Modulith.
 
 ---
 
-## 2. Kiến trúc mục tiêu (4 tầng)
+## 1. Đánh giá hiện trạng & Có cần làm Hybrid không?
 
-Mục tiêu là không viết SQL trực tiếp (`JdbcTemplate`) và `Map<String, Object>` trong Controller nữa, mà phân tầng như sau:
+**Câu trả lời: Có — và mô hình Hybrid rất phù hợp khi đặt bên trong từng module của Modular Monolith.**
 
-1. **`controller/`**
-   - Nhận Request DTO có `@Valid`.
-   - Kiểm tra phân quyền bằng `@PreAuthorize`.
-   - Gọi `Service` và trả về Response DTO / `List<...Response>` (hoặc `ApiResponse<...>` nếu khớp Frontend).
-   - Gắn `@Tag` và `@Operation` đầy đủ cho Swagger UI (`/swagger-ui.html`).
-   - Không chứa `JdbcTemplate`, SQL hay logic nghiệp vụ.
+Sau khi merge nhánh `feature/kien-development`, backend đã có nền tảng kiến trúc tốt ở cấp module, nhưng tầng dữ liệu và API contract vẫn đang ở dạng thô:
 
-2. **`dto/request/` và `dto/response/`** *(lớp kiểm soát schema tương đương Pydantic ở Python)*
-   - Validate dữ liệu đầu vào bằng Jakarta Validation (`@NotBlank`, `@NotNull`, `@Min`, `@Email`, `@Size`, ...).
-   - Gắn `@Schema(description = "...", example = "...")` để Swagger UI sinh tài liệu và form thử nghiệm chính xác.
+- **Điểm đã đạt được (Modular Monolith)**
+  - Tách thành 11 module nghiệp vụ độc lập dưới `com.pigit`: `identity`, `customer`, `farm`, `hr`, `warehouse`, `sales`, `ledger`, `shipping`, `notification`, `reporting` và `shared`.
+  - Mỗi module tổ chức theo 4 lớp nội bộ: `web/` (Controller), `application/` (Use-case Service/Handler), `domain/` (model/enum nghiệp vụ), `infrastructure/` (Repository/Security/Config), cùng interface công khai `<Module>Api.java` ở root module.
+  - Có kiểm thử kiến trúc tự động: `ModulithArchitectureTest` (Spring Modulith) và `LedgerPostingArchTest` (ArchUnit).
+  - Lớp `web/` đã sạch SQL (không còn `JdbcTemplate` trong Controller).
+  - Đã có `AppProperties` (`@ConfigurationProperties(prefix = "app")`), `SecurityConfig` thống nhất dùng `JwtAuthFilter` + `JwtService` + `UserPrincipal` + cookie `pigit_token`, và `GlobalExceptionHandler` trả lỗi dạng `{"error": "..."}` khớp với `frontend/src/services/api.js`.
 
-3. **`service/` và `service/impl/`**
-   - Chứa logic nghiệp vụ, kiểm tra điều kiện, phân quyền dữ liệu chi tiết.
-   - Đánh dấu `@Transactional` cho các thao tác ghi nhiều bảng.
-   - Gọi `AuditService.log(...)` tại tầng này.
-   - Ném exception (`IllegalArgumentException`, `IllegalStateException`, `BadRequestException`, `ResourceNotFoundException`, `SecurityException`) để `GlobalExceptionHandler` xử lý tập trung.
-
-4. **`repository/`** *(Kết hợp thực dụng JPA + JdbcTemplate)*
-   - Dùng **Spring Data JPA (`JpaRepository`)** cho các bảng CRUD chuẩn.
-   - Dùng **`JdbcTemplate` (trong `*JdbcRepository` / `*Dao`)** cho các truy vấn phức tạp, join nhiều bảng, hoặc đọc từ MySQL View (`v_customer_balances`, `v_customer_purchases`), nhưng **map kết quả ra DTO/Java Record** có kiểu rõ ràng thay vì `Map<String, Object>`.
+- **Điểm chưa đạt (Lý do cần chuẩn hóa Hybrid)**
+  - **Chưa có JPA (`@Entity` / `JpaRepository`)**: 100% truy vấn hiện tại dùng `JdbcTemplate` với SQL thuần và trả về `Map<String, Object>`.
+  - **16 class ở tầng `application/` vẫn inject `JdbcTemplate` trực tiếp** thay vì đi qua `infrastructure/`:
+    - `identity/application/`: `AuthService`, `IdentityApiImpl`, `UserAdminService`
+    - `ledger/application/`: `LedgerQueryService`
+    - `notification/application/`: `NotificationApiImpl`, `NotificationInboxService`
+    - `reporting/application/`: `ReportingService`
+    - `sales/application/`: `CreateOrderHandler`
+    - `shipping/application/`: `CreateTripService`, `PayShipperTripService`, `ResolveMismatchService`, `ShippingQueryService`, `UpdateStopStatusService`
+    - `warehouse/application/`: `CreateProductService`, `StockIntakeService`, `WarehouseOverviewService`
+  - **Thiếu DTO & Swagger**: Các Controller đang nhận `@RequestBody Map<String, ...>` và trả `Map<String, Object>`/`List<Map<String, Object>>`, chưa có Jakarta Validation (`@Valid`), chưa có `@Schema` / `@Tag` / `@Operation` cho Swagger UI (`/swagger-ui.html`).
 
 ---
 
-## 3. Quy trình chuẩn hóa một module (4 bước)
+## 2. Kiến trúc mục tiêu: Modular Monolith + Hybrid trong từng Module
 
-Áp dụng lần lượt cho từng controller theo quy trình sau:
+Trong mỗi module `com.pigit.<module>`, giữ nguyên ranh giới Spring Modulith và chuẩn hóa 4 lớp nội bộ như sau:
 
-### Bước 1: Kiểm tra Frontend & Tạo Request/Response DTO
+1. **`web/` và `web/dto/`**
+   - Controller nhận Request DTO có `@Valid`, kiểm tra quyền bằng `@PreAuthorize`.
+   - Trả về Response DTO / Java `record` có kiểu rõ ràng (khớp đúng tên field JSON mà Frontend đang dùng).
+   - Gắn `@Tag` và `@Operation` đầy đủ cho Swagger UI.
+   - Request/Response DTO gắn Jakarta Validation (`@NotBlank`, `@NotNull`, `@Min`, ...) và `@Schema`.
 
-Trước khi tạo DTO, cần kiểm tra page tương ứng trong `frontend/src/pages/` xem Frontend đang gửi lên và đọc về **đúng tên field JSON nào** để không làm hỏng giao diện.
+2. **`application/`**
+   - Chứa use-case handler / service (`@Transactional`, nghiệp vụ, kiểm tra quyền chi tiết, gọi `<OtherModule>Api`).
+   - **Không** chứa `JdbcTemplate` hay câu lệnh SQL.
 
-Ví dụ cấu trúc Request DTO trong `dto/request/`:
+3. **`domain/`**
+   - Chứa entity/value object/enum nghiệp vụ nội bộ của module.
+   - **Lưu ý Modular Monolith**: `@Entity` chỉ dùng nội bộ trong module, không expose trực tiếp entity qua `<Module>Api`; giao tiếp liên module vẫn dùng DTO/Snapshot (`OrderSnapshot`, `LedgerEntryPosted`, ...).
+
+4. **`infrastructure/` (Tầng Hybrid: JPA + JdbcTemplate)**
+   - **Spring Data JPA (`JpaRepository`)**: Dùng cho các bảng CRUD chuẩn (ví dụ: `users`, `roles`, `customers`, `farms`, `products`, `notifications`, ...).
+   - **`JdbcTemplate` (trong `*Repository` / `*QueryRepository`)**: Giữ nguyên cho các truy vấn phức tạp, join nhiều bảng, đọc từ MySQL Views (`v_customer_balances`, `v_customer_purchases`), hoặc bảng có trigger đặc thù (`main_ledgers` append-only, `chk_inv_qty`), nhưng **map kết quả sang DTO/Record** thay vì `Map<String, Object>`.
+
+---
+
+## 3. Quy trình chuẩn hóa một Module (4 bước)
+
+Thực hiện cuốn chiếu từng module theo thứ tự sau:
+
+### Bước 1: Đối chiếu Frontend & Tạo DTO trong `web/dto/`
+
+Kiểm tra file trang tương ứng ở `frontend/src/pages/` để giữ nguyên 100% tên key JSON mà Frontend gửi lên và đọc về.
+
+Ví dụ Request DTO với Validation + Swagger `@Schema`:
 
 ```java
-package com.farm.management.dto.request;
+package com.pigit.customer.web.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import lombok.Getter;
-import lombok.Setter;
 
-@Getter
-@Setter
-public class CreateCustomerRequest {
+public record CreateCustomerRequest(
+        @NotBlank(message = "Tên khách hàng là bắt buộc.")
+        @Schema(description = "Họ và tên khách hàng", example = "Nguyễn Văn A")
+        String name,
 
-    @NotBlank(message = "Tên khách hàng là bắt buộc.")
-    @Schema(description = "Họ và tên khách hàng", example = "Nguyễn Văn A")
-    private String name;
+        @NotBlank(message = "Số điện thoại là bắt buộc.")
+        @Schema(description = "Số điện thoại liên hệ", example = "0905123456")
+        String phone,
 
-    @NotBlank(message = "Số điện thoại là bắt buộc.")
-    @Schema(description = "Số điện thoại liên hệ", example = "0905123456")
-    private String phone;
+        @NotBlank(message = "Địa chỉ là bắt buộc.")
+        @Schema(description = "Địa chỉ giao hàng", example = "Hòa Phong, Hòa Vang")
+        String address,
 
-    @NotBlank(message = "Địa chỉ là bắt buộc.")
-    @Schema(description = "Địa chỉ giao hàng", example = "Hòa Phong, Hòa Vang")
-    private String address;
+        @Schema(description = "Phân loại khách hàng", example = "Hộ chăn nuôi lẻ")
+        String tier,
 
-    @Schema(description = "Phân loại khách hàng", example = "Hộ chăn nuôi lẻ")
-    private String tier = "Hộ chăn nuôi lẻ";
+        @Min(value = 0, message = "Hạn mức công nợ không được âm.")
+        @Schema(description = "Hạn mức công nợ (VNĐ)", example = "50000000")
+        Long creditLimit,
 
-    @Min(value = 0, message = "Hạn mức công nợ không được âm.")
-    @Schema(description = "Hạn mức công nợ (VNĐ)", example = "50000000")
-    private Long creditLimit = 50000000L;
-
-    private String note = "";
+        String note
+) {
 }
 ```
 
-### Bước 2: Chuyển SQL sang `repository/*JdbcRepository.java`
+### Bước 2: Chuẩn hóa `infrastructure/` theo Hybrid (JPA + JdbcTemplate)
 
-Đưa toàn bộ `JdbcTemplate` ra khỏi Controller, map cột SQL sang Record/DTO thay vì `Map<String, Object>`. Lưu ý tránh lỗi N+1 query (ví dụ: ở `CustomerController.listCustomers()` hiện đang lặp `for` query `main_ledgers` và `v_customer_purchases` cho từng khách hàng).
+- Tạo `@Entity` (ở `domain/` hoặc `infrastructure/`) và `JpaRepository` cho các thao tác CRUD đơn giản.
+- Di chuyển toàn bộ `JdbcTemplate` đang nằm ở `application/` xuống `infrastructure/*Repository.java`.
+- Map `ResultSet` sang Record/DTO thay vì trả `Map<String, Object>`, tránh N+1 query nếu có vòng lặp gọi SQL.
 
-### Bước 3: Tạo `service/*Service.java` và `service/impl/*ServiceImpl.java`
+### Bước 3: Làm sạch `application/`
 
-Chuyển logic xử lý, `@Transactional`, và `auditService.log(...)` vào ServiceImpl.
+- Service/Handler trong `application/` chỉ làm việc với Repository interface, `<Module>Api`, và Domain model/DTO.
+- Đặt `@Transactional` cho các luồng ghi nhiều bảng.
 
-### Bước 4: Làm gọn Controller và gắn Swagger UI
+### Bước 4: Gắn Swagger UI ở `web/*Controller.java` và kiểm tra kiến trúc
 
-Controller chỉ gọi Service và gắn `@Tag` + `@Operation`:
+- Thêm `@Tag`, `@Operation`, `@Valid` vào Controller.
+- Chạy test kiến trúc để đảm bảo không vi phạm ranh giới module:
 
-```java
-@RestController
-@RequestMapping("/api/customers")
-@RequiredArgsConstructor
-@Tag(name = "Customers", description = "Quản lý khách hàng và công nợ")
-public class CustomerController {
-
-    private final CustomerService customerService;
-
-    @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','COMPANY_STAFF')")
-    @Operation(summary = "Danh sách khách hàng đang hoạt động")
-    public List<CustomerResponse> listCustomers() {
-        return customerService.listCustomers();
-    }
-
-    @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
-    @Operation(summary = "Tạo khách hàng mới")
-    public CustomerResponse createCustomer(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @Valid @RequestBody CreateCustomerRequest request,
-            HttpServletRequest httpRequest
-    ) {
-        return customerService.createCustomer(principal, request, httpRequest.getRemoteAddr());
-    }
-}
+```powershell
+cd backend
+.\mvnw.cmd test "-Dtest=ModulithArchitectureTest,LedgerPostingArchTest"
 ```
 
 ---
 
-## 4. Lộ trình và Checklist theo từng module
+## 4. Lộ trình & Checklist theo từng Module
 
-Thực hiện cuốn chiếu từng module, xong module nào test ngay trên Swagger UI (`/swagger-ui.html`) và Frontend rồi mới chuyển sang module tiếp theo:
-
-- [x] **Customer**: Chuẩn hóa `CustomerController` (đã bắt đầu tạo `CreateCustomerRequest.java` và `CustomerResponse.java`) -> tạo `CustomerJdbcRepository`, `CustomerService`, `CustomerServiceImpl`, đối chiếu `frontend/src/pages/CustomerPage.jsx`.
-- [x] **Auth (Dọn trùng lặp)**: Hợp nhất logic của `AuthController` hiện tại vào `AuthService` / `AuthServiceImpl` dùng thống nhất `JwtService` + `UserPrincipal` + cookie `pigit_token` (giữ nguyên JSON `{ token, user }` cho `LoginPage.jsx`); dọn `JwtTokenProvider`, `JwtAuthenticationFilter`, `CustomUserDetails` nếu không còn dùng.
-- [ ] **User**: Chuẩn hóa `UserController` -> `UserService` + DTOs + Swagger.
-- [ ] **Inventory**: Chuẩn hóa `InventoryController` -> `InventoryService` + DTOs + Swagger.
-- [ ] **Ledger**: Chuẩn hóa `LedgerController` -> `LedgerService` + DTOs + Swagger.
-- [ ] **Logistics**: Chuẩn hóa `LogisticsController` -> `LogisticsService` + DTOs + Swagger.
-- [ ] **Farm**: Chuẩn hóa `FarmController` -> `FarmService` + DTOs + Swagger.
-- [ ] **HR**: Chuẩn hóa `HrController` -> `HrService` + DTOs + Swagger.
-- [ ] **Portal**: Chuẩn hóa `PortalController` -> `PortalService` + DTOs + Swagger.
+- [ ] **`identity`**: Đưa `JdbcTemplate` ra khỏi `AuthService`, `UserAdminService`, `IdentityApiImpl` sang `infrastructure/` (có thể dùng JPA cho `User`/`Role`); thêm DTO + Swagger cho `AuthController`, `UserController`.
+- [ ] **`customer`**: Đã tách `CustomerRepository`; cần bổ sung DTO + Swagger cho `CustomerController`, `PortalController`, chuyển CRUD khách hàng sang JPA và giữ MySQL View (`v_customer_balances`, `v_customer_purchases`) ở `JdbcTemplate` (kèm xử lý N+1 ở `listActiveWithBalances`).
+- [ ] **`notification`**: Đưa `JdbcTemplate` ra khỏi `NotificationInboxService`, `NotificationApiImpl` sang `infrastructure/` (JPA cho bảng `notifications`); thêm DTO + Swagger cho `NotificationController`.
+- [ ] **`farm`**: Thêm DTO + Swagger cho `FarmController`; cân nhắc JPA cho CRUD chuồng/trại trong `FarmRepository`.
+- [ ] **`hr`**: Thêm DTO + Swagger cho `HrController`; tách query `trips` ở dòng `TODO(shipping)` trong `HrRepository` sang `ShippingApi` khi hoàn thiện read-model.
+- [ ] **`warehouse`**: Đưa `JdbcTemplate` ra khỏi `CreateProductService`, `StockIntakeService`, `WarehouseOverviewService` về `InventoryRepository`; thêm DTO + Swagger cho `WarehouseController`.
+- [ ] **`sales`**: Đưa `JdbcTemplate` ra khỏi `CreateOrderHandler` về `OrderRepository`; giữ `SalesApi` / `OrderSnapshot`.
+- [ ] **`ledger`**: Đưa `JdbcTemplate` ra khỏi `LedgerQueryService` về `MainLedgerRepository`/`DraftLedgerRepository`; giữ nguyên cơ chế bảo vệ của `LedgerPostingArchTest` và trigger `append-only` trong MySQL; thêm DTO + Swagger cho `LedgerController`.
+- [ ] **`shipping`**: Đưa `JdbcTemplate` ra khỏi `CreateTripService`, `PayShipperTripService`, `ResolveMismatchService`, `ShippingQueryService`, `UpdateStopStatusService` sang `infrastructure/ShippingRepository`; thêm DTO + Swagger cho `ShippingController`.
+- [ ] **`reporting`**: Đưa `JdbcTemplate` ra khỏi `ReportingService` sang `infrastructure/ReportingRepository` (dùng `JdbcTemplate` + Record cho báo cáo tổng hợp).
 
 ---
 
 ## 5. Lưu ý quan trọng để không làm gãy hệ thống
 
-1. **Giữ nguyên hợp đồng JSON với Frontend**: Hiện tại hầu hết các controller mới trả trực tiếp `List<...>` hoặc `Object` (không bọc trong `ApiResponse`), và `apiFetch` trong `frontend/src/services/api.js` đọc trực tiếp dữ liệu trả về (chỉ đọc `data.error` khi HTTP status lỗi). Không tự ý đổi response thành `ApiResponse<T>` trừ khi sửa đồng bộ cả Frontend.
-2. **Thống nhất JWT**: Mọi endpoint có `@AuthenticationPrincipal UserPrincipal` đều phụ thuộc vào `JwtAuthFilter` + `JwtService` (subject là `userId`). Không dùng `JwtTokenProvider` (subject là `phone`) lẫn vào luồng đăng nhập.
-3. **Kiểm tra biên dịch thường xuyên**: Sau mỗi module, chạy `.\mvnw.cmd test-compile` trong thư mục `backend` để đảm bảo không lỗi biên dịch.
+1. **Giữ nguyên JSON contract với Frontend**: `frontend/src/services/api.js` đọc trực tiếp payload trả về (không bọc `ApiResponse<T>`) và đọc `data.error` khi có lỗi. `GlobalExceptionHandler` hiện trả `{"error": "..."}` — giữ nguyên format này.
+2. **Tuân thủ Spring Modulith & ArchUnit**: Không import class `infrastructure/` hay `domain/` nội bộ của module khác; mọi giao tiếp liên module phải đi qua `<Module>Api` hoặc Spring Application Events (`LedgerEntryPosted`). Luôn chạy `ModulithArchitectureTest` và `LedgerPostingArchTest` sau khi sửa.
+3. **Database MySQL (`pigit`)**: `spring.jpa.hibernate.ddl-auto` đang là `none` — không để Hibernate tự sửa schema vì DB dùng sẵn Views và Triggers.
+4. **Hạn chế sửa `PigitApplicationTests` nếu chưa có DB**: Hiện `PigitApplicationTests` exclude `DataSourceAutoConfiguration` nên chưa khởi tạo `JdbcTemplate` khi chạy test không có MySQL; cần cấu hình profile test với H2 hoặc Testcontainers nếu muốn test full context.
 
 ---
 
 ## 6. Câu lệnh gợi ý để bắt đầu phiên chat mới
 
-Khi mở phiên chat mới, bạn có thể gửi đoạn sau để AI nắm lại toàn bộ ngữ cảnh ngay lập tức:
-
 ```text
-Hãy đọc tài liệu @docs/BACKEND_HYBRID_REFACTOR_GUIDE.md và tiếp tục chuẩn hóa module [tên module, ví dụ: Customer] theo đúng kiến trúc Hybrid đã thống nhất, đảm bảo khớp field JSON với frontend tương ứng và có đầy đủ Swagger annotation.
+Hãy đọc tài liệu @docs/BACKEND_HYBRID_REFACTOR_GUIDE.md và tiếp tục chuẩn hóa module [tên module, ví dụ: identity] theo đúng kiến trúc Modular Monolith + Hybrid, đảm bảo pass ModulithArchitectureTest, khớp field JSON với frontend tương ứng và có đầy đủ Swagger annotation.
 ```
