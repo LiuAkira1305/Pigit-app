@@ -35,6 +35,17 @@ public class DataSeeder implements ApplicationRunner {
 
         log.info("Seeding initial Pigit operational data...");
 
+        // 0. Ensure roles exist (schema import sometimes skips seed INSERTs)
+        jdbc.update("""
+            INSERT IGNORE INTO roles (role_id, role_code, role_name) VALUES
+            (1, 'ADMIN',         'Admin'),
+            (2, 'SENIOR_STAFF',  'Nhân viên cao cấp'),
+            (3, 'COMPANY_STAFF', 'Nhân viên công ty'),
+            (4, 'FARM_STAFF',    'Nhân viên trại heo'),
+            (5, 'CUSTOMER',      'Khách hàng'),
+            (6, 'SHIPPER',       'Shipper')
+        """);
+
         // 1. Seed 6 distinct role accounts with BCrypt hashes
         // Admin: 0905214387 / admin123 | Others: phone / 123456
         String adminHash = passwordEncoder.encode("admin123");
