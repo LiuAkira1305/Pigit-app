@@ -1,191 +1,184 @@
 package com.farm.management.service.impl;
 
+import com.farm.management.dto.request.ChangePasswordRequest;
 import com.farm.management.dto.request.LoginRequest;
-import com.farm.management.dto.request.RefreshTokenRequest;
-import com.farm.management.dto.request.RegisterRequest;
-import com.farm.management.dto.response.AuthResponse;
-import com.farm.management.entity.Role;
-import com.farm.management.entity.User;
-import com.farm.management.exception.BadRequestException;
+import com.farm.management.dto.request.UpdateProfileRequest;
+import com.farm.management.dto.response.LoginResponse;
+import com.farm.management.dto.response.MessageResponse;
+import com.farm.management.dto.response.UpdateProfileResponse;
+import com.farm.management.dto.response.UserProfileResponse;
+import com.farm.management.exception.AppException;
 import com.farm.management.exception.ResourceNotFoundException;
-import com.farm.management.repository.RoleRepository;
-import com.farm.management.repository.UserRepository;
-import com.farm.management.security.CustomUserDetails;
-import com.farm.management.security.JwtTokenProvider;
+import com.farm.management.repository.AuthJdbcRepository;
+import com.farm.management.repository.AuthJdbcRepository.AuthUserRow;
+import com.farm.management.security.JwtService;
+import com.farm.management.security.UserPrincipal;
+import com.farm.management.service.AuditService;
 import com.farm.management.service.AuthService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.Map;
+import java.time.Instant;
 import java.util.Objects;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
-    private final AuthenticationManager authenticationManager;
-    private final UserRepository userRepository;
-    private final RoleRepository roleRepository;
+    private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final int LOCK_MINUTES = 15;
+
+    private final AuthJdbcRepository authJdbcRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JwtTokenProvider tokenProvider;
+    private final JwtService jwtService;
+    private final AuditService auditService;
 
     @Override
-    @Transactional
-    public AuthResponse login(LoginRequest request) {
-        String phone = Objects.requireNonNull(request.getPhone(), "Số điện thoại không được để trống");
-        String password = Objects.requireNonNull(request.getPassword(), "Mật khẩu không được để trống");
+    @Transactional(noRollbackFor = AppException.class)
+    public LoginResponse login(LoginRequest request, String ipAddress) {
+        String identifier = request.resolveIdentifier();
+        String password = Objects.requireNonNullElse(request.getPassword(), "");
 
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(phone, password)
+        if (identifier.isEmpty() || password.isEmpty()) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Vui lòng nhập số điện thoại/email và mật khẩu.");
+        }
+
+        // Allow convenient alias 'admin' -> admin@pigit.vn
+        String normalized = "admin".equalsIgnoreCase(identifier) ? "admin@pigit.vn" : identifier;
+
+        AuthUserRow user = authJdbcRepository.findUserByIdentifier(normalized)
+                .orElseThrow(() -> {
+                    auditService.log(null, "LOGIN_FAILED", "users", null, ipAddress);
+                    return new AppException(HttpStatus.UNAUTHORIZED, "Tài khoản hoặc mật khẩu không đúng.");
+                });
+
+        if (!user.active()) {
+            auditService.log(user.userId(), "LOGIN_BLOCKED_INACTIVE", "users", user.userId(), ipAddress);
+            throw new AppException(HttpStatus.FORBIDDEN, "Tài khoản đang bị tạm khóa. Vui lòng liên hệ chủ đại lý.");
+        }
+
+        if (user.lockedUntil() != null && user.lockedUntil().isAfter(Instant.now())) {
+            auditService.log(user.userId(), "LOGIN_BLOCKED_LOCKED", "users", user.userId(), ipAddress);
+            throw new AppException(
+                    HttpStatus.LOCKED,
+                    "Tài khoản tạm khóa 15 phút do nhập sai mật khẩu quá 5 lần. Vui lòng thử lại sau."
+            );
+        }
+
+        if (!passwordEncoder.matches(password, user.passwordHash())) {
+            int attempts = user.failedLoginAttempts() + 1;
+            authJdbcRepository.updateFailedAttempts(
+                    user.userId(),
+                    attempts,
+                    LOCK_MINUTES,
+                    attempts >= MAX_FAILED_ATTEMPTS
+            );
+            auditService.log(user.userId(), "LOGIN_FAILED", "users", user.userId(), ipAddress);
+
+            int remaining = Math.max(0, MAX_FAILED_ATTEMPTS - attempts);
+            String msg = remaining == 0
+                    ? "Sai mật khẩu 5 lần liên tiếp. Tài khoản đã bị tạm khóa 15 phút."
+                    : "Mật khẩu chưa đúng. Bạn còn " + remaining + " lần thử.";
+            throw new AppException(HttpStatus.UNAUTHORIZED, msg);
+        }
+
+        authJdbcRepository.resetLoginSuccess(user.userId());
+        auditService.log(user.userId(), "LOGIN_SUCCESS", "users", user.userId(), ipAddress);
+
+        UserPrincipal principal = new UserPrincipal(
+                user.userId(),
+                user.phone(),
+                user.fullName(),
+                user.roleCode(),
+                user.roleName(),
+                true
         );
 
-        SecurityContextHolder.getContext().setAuthentication(authentication);
+        String token = jwtService.generateToken(principal);
+        UserProfileResponse profile = buildProfile(principal, user.email());
 
-        CustomUserDetails userDetails = (CustomUserDetails) authentication.getPrincipal();
-        String accessToken = tokenProvider.generateToken(authentication);
-        String refreshToken = tokenProvider.generateRefreshToken(userDetails.getUsername());
+        return LoginResponse.builder()
+                .token(token)
+                .user(profile)
+                .build();
+    }
 
-        Long userId = userDetails.getUserId();
-        if (userId != null) {
-            userRepository.findById(userId).ifPresent(user -> {
-                user.setLastLoginAt(LocalDateTime.now());
-                user.setFailedLoginAttempts(0);
-                userRepository.save(user);
-            });
+    @Override
+    @Transactional(readOnly = true)
+    public UserProfileResponse me(UserPrincipal principal) {
+        String email = authJdbcRepository.findEmailByUserId(principal.userId()).orElse(null);
+        return buildProfile(principal, email);
+    }
+
+    @Override
+    @Transactional
+    public UpdateProfileResponse updateProfile(UserPrincipal principal, UpdateProfileRequest request) {
+        String fullName = request.getName() != null ? request.getName().trim() : "";
+        if (fullName.isEmpty()) {
+            throw new IllegalArgumentException("Họ tên không được để trống.");
         }
 
-        return AuthResponse.builder()
-                .accessToken(accessToken)
-                .refreshToken(refreshToken)
-                .tokenType("Bearer")
-                .userId(userId)
-                .fullName(userDetails.getFullName())
-                .phone(userDetails.getPhone())
-                .role(userDetails.getRoleCode())
+        String email = request.getEmail() != null ? request.getEmail().trim() : "";
+        authJdbcRepository.updateProfile(principal.userId(), fullName, email.isEmpty() ? null : email);
+
+        return UpdateProfileResponse.builder()
+                .message("Đã cập nhật hồ sơ thành công.")
+                .name(fullName)
+                .email(email)
                 .build();
     }
 
     @Override
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
-        String phone = Objects.requireNonNull(request.getPhone(), "Số điện thoại không được để trống");
-        String password = Objects.requireNonNull(request.getPassword(), "Mật khẩu không được để trống");
-        String fullName = Objects.requireNonNull(request.getFullName(), "Họ và tên không được để trống");
+    public MessageResponse changePassword(UserPrincipal principal, ChangePasswordRequest request, String ipAddress) {
+        String current = Objects.requireNonNullElse(request.getCurrentPassword(), "");
+        String next = Objects.requireNonNullElse(request.getNewPassword(), "");
 
-        if (userRepository.existsByPhone(phone)) {
-            throw new BadRequestException("Số điện thoại này đã được đăng ký tài khoản!");
+        if (next.length() < 6) {
+            throw new IllegalArgumentException("Mật khẩu mới phải có ít nhất 6 ký tự.");
         }
 
-        String targetRoleCode = (request.getRoleCode() != null && !request.getRoleCode().isBlank())
-                ? request.getRoleCode()
-                : "CUSTOMER";
+        String hash = authJdbcRepository.findPasswordHashByUserId(principal.userId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng."));
 
-        Role role = roleRepository.findByRoleCode(targetRoleCode)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò: " + targetRoleCode));
+        if (!passwordEncoder.matches(current, hash)) {
+            throw new IllegalArgumentException("Mật khẩu hiện tại không đúng.");
+        }
 
-        User user = User.builder()
-                .fullName(fullName)
-                .phone(phone)
-                .passwordHash(passwordEncoder.encode(password))
-                .role(role)
-                .isActive(true)
-                .failedLoginAttempts(0)
-                .mfaEnabled(false)
-                .build();
+        authJdbcRepository.updatePassword(principal.userId(), passwordEncoder.encode(next));
+        auditService.log(principal.userId(), "PASSWORD_CHANGED", "users", principal.userId(), ipAddress);
 
-        User savedUser = userRepository.save(user);
-
-        Map<String, Object> claims = new HashMap<>();
-        Long savedUserId = savedUser.getUserId();
-        claims.put("userId", savedUserId != null ? savedUserId : 0L);
-        claims.put("fullName", savedUser.getFullName());
-        claims.put("role", role.getRoleCode());
-
-        String accessToken = tokenProvider.generateToken(phone, claims);
-        String refreshToken = tokenProvider.generateRefreshToken(phone);
-
-        return AuthResponse.builder()
-                .accessToken(accessToken)
-                .refreshToken(refreshToken)
-                .tokenType("Bearer")
-                .userId(savedUserId)
-                .fullName(savedUser.getFullName())
-                .phone(savedUser.getPhone())
-                .role(role.getRoleCode())
+        return MessageResponse.builder()
+                .message("Đã đổi mật khẩu thành công.")
                 .build();
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public AuthResponse refreshToken(RefreshTokenRequest request) {
-        String token = Objects.requireNonNull(request.getRefreshToken(), "Refresh token không được để trống");
-        if (!tokenProvider.validateToken(token)) {
-            throw new BadRequestException("Refresh token không hợp lệ hoặc đã hết hạn!");
-        }
-
-        String phone = tokenProvider.getUsernameFromJwt(token);
-        if (phone == null || phone.isBlank()) {
-            throw new BadRequestException("Không thể xác thực số điện thoại từ token");
-        }
-
-        User user = userRepository.findByPhone(phone)
-                .orElseThrow(() -> new ResourceNotFoundException("Người dùng không tồn tại"));
-
-        if (!Boolean.TRUE.equals(user.getIsActive())) {
-            throw new BadRequestException("Tài khoản người dùng đã bị vô hiệu hóa");
-        }
-
-        String roleCode = user.getRole() != null ? user.getRole().getRoleCode() : "CUSTOMER";
-        Long userId = user.getUserId();
-
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("userId", userId != null ? userId : 0L);
-        claims.put("fullName", user.getFullName());
-        claims.put("role", roleCode);
-
-        String newAccessToken = tokenProvider.generateToken(phone, claims);
-        String newRefreshToken = tokenProvider.generateRefreshToken(phone);
-
-        return AuthResponse.builder()
-                .accessToken(newAccessToken)
-                .refreshToken(newRefreshToken)
-                .tokenType("Bearer")
-                .userId(userId)
-                .fullName(user.getFullName())
-                .phone(phone)
-                .role(roleCode)
+    private UserProfileResponse buildProfile(UserPrincipal p, String email) {
+        String fullName = p.fullName() != null ? p.fullName() : "";
+        return UserProfileResponse.builder()
+                .userId(p.userId())
+                .id("PIGIT-" + String.format("%03d", p.userId()))
+                .name(fullName)
+                .phone(p.phone())
+                .email(email != null ? email : "")
+                .roleCode(p.roleCode())
+                .role(p.roleName())
+                .avatarText(fullName.isEmpty() ? "P" : fullName.substring(0, 1).toUpperCase())
+                .defaultRoute(defaultRouteForRole(p.roleCode()))
                 .build();
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public User getCurrentUser() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getPrincipal())) {
-            throw new BadRequestException("Chưa đăng nhập hoặc phiên làm việc đã hết hạn");
-        }
-
-        Object principal = authentication.getPrincipal();
-        if (!(principal instanceof CustomUserDetails userDetails)) {
-            throw new BadRequestException("Không thể xác định thông tin phiên đăng nhập");
-        }
-
-        Long userId = userDetails.getUserId();
-        if (userId == null) {
-            throw new BadRequestException("Mã người dùng không hợp lệ");
-        }
-
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+    private String defaultRouteForRole(String roleCode) {
+        return switch (roleCode) {
+            case "ADMIN" -> "/admin/menu";
+            case "SENIOR_STAFF", "COMPANY_STAFF" -> "/admin/pos";
+            case "FARM_STAFF" -> "/admin/farm-ops";
+            case "SHIPPER" -> "/admin/delivery";
+            case "CUSTOMER" -> "/admin/portal";
+            default -> "/admin";
+        };
     }
 }

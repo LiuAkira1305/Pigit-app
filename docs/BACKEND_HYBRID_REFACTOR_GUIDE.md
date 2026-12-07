@@ -142,8 +142,8 @@ public class CustomerController {
 
 Thực hiện cuốn chiếu từng module, xong module nào test ngay trên Swagger UI (`/swagger-ui.html`) và Frontend rồi mới chuyển sang module tiếp theo:
 
-- [ ] **Customer**: Chuẩn hóa `CustomerController` (đã bắt đầu tạo `CreateCustomerRequest.java` và `CustomerResponse.java`) -> tạo `CustomerJdbcRepository`, `CustomerService`, `CustomerServiceImpl`, đối chiếu `frontend/src/pages/CustomerPage.jsx`.
-- [ ] **Auth (Dọn trùng lặp)**: Hợp nhất logic của `AuthController` hiện tại vào `AuthService` / `AuthServiceImpl` dùng thống nhất `JwtService` + `UserPrincipal` + cookie `pigit_token` (giữ nguyên JSON `{ token, user }` cho `LoginPage.jsx`); dọn `JwtTokenProvider`, `JwtAuthenticationFilter`, `CustomUserDetails` nếu không còn dùng.
+- [x] **Customer**: Chuẩn hóa `CustomerController` (đã bắt đầu tạo `CreateCustomerRequest.java` và `CustomerResponse.java`) -> tạo `CustomerJdbcRepository`, `CustomerService`, `CustomerServiceImpl`, đối chiếu `frontend/src/pages/CustomerPage.jsx`.
+- [x] **Auth (Dọn trùng lặp)**: Hợp nhất logic của `AuthController` hiện tại vào `AuthService` / `AuthServiceImpl` dùng thống nhất `JwtService` + `UserPrincipal` + cookie `pigit_token` (giữ nguyên JSON `{ token, user }` cho `LoginPage.jsx`); dọn `JwtTokenProvider`, `JwtAuthenticationFilter`, `CustomUserDetails` nếu không còn dùng.
 - [ ] **User**: Chuẩn hóa `UserController` -> `UserService` + DTOs + Swagger.
 - [ ] **Inventory**: Chuẩn hóa `InventoryController` -> `InventoryService` + DTOs + Swagger.
 - [ ] **Ledger**: Chuẩn hóa `LedgerController` -> `LedgerService` + DTOs + Swagger.
