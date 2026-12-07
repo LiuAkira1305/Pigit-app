@@ -40,6 +40,7 @@ Trong mỗi module `com.pigit.<module>`, giữ nguyên ranh giới Spring Moduli
    - Trả về Response DTO / Java `record` có kiểu rõ ràng (khớp đúng tên field JSON mà Frontend đang dùng).
    - Gắn `@Tag` và `@Operation` đầy đủ cho Swagger UI.
    - Request/Response DTO gắn Jakarta Validation (`@NotBlank`, `@NotNull`, `@Min`, ...) và `@Schema`.
+   - **Quy tắc tổ chức & đặt tên DTO**: Bắt buộc chia `web/dto/` thành 2 thư mục con là `web/dto/request/` và `web/dto/response/`. Mọi file/class/record trong `request/` chỉ được đặt tên kết thúc bằng hậu tố `Request` (ví dụ: `CreateCustomerRequest`), và mọi file/class/record trong `response/` chỉ được đặt tên kết thúc bằng hậu tố `Response` (ví dụ: `CustomerSummaryResponse`, `PortalOrderResponse`), không dùng hậu tố `Dto` hay hậu tố khác.
 
 2. **`application/`**
    - Chứa use-case handler / service (`@Transactional`, nghiệp vụ, kiểm tra quyền chi tiết, gọi `<OtherModule>Api`).
@@ -63,10 +64,12 @@ Thực hiện cuốn chiếu từng module theo thứ tự sau:
 
 Kiểm tra file trang tương ứng ở `frontend/src/pages/` để giữ nguyên 100% tên key JSON mà Frontend gửi lên và đọc về.
 
+Tạo đầy đủ 2 thư mục con `web/dto/request/` (chỉ chứa `*Request.java`) và `web/dto/response/` (chỉ chứa `*Response.java`).
+
 Ví dụ Request DTO với Validation + Swagger `@Schema`:
 
 ```java
-package com.pigit.customer.web.dto;
+package com.pigit.customer.web.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
@@ -124,7 +127,7 @@ cd backend
 
 - [ ] **`identity`**: Đưa `JdbcTemplate` ra khỏi `AuthService`, `UserAdminService`, `IdentityApiImpl` sang `infrastructure/` (có thể dùng JPA cho `User`/`Role`); thêm DTO + Swagger cho `AuthController`, `UserController`.
 - [x] **`customer`**: Đã tách `CustomerRepository`; cần bổ sung DTO + Swagger cho `CustomerController`, `PortalController`, chuyển CRUD khách hàng sang JPA và giữ MySQL View (`v_customer_balances`, `v_customer_purchases`) ở `JdbcTemplate` (kèm xử lý N+1 ở `listActiveWithBalances`).
-- [ ] **`notification`**: Đưa `JdbcTemplate` ra khỏi `NotificationInboxService`, `NotificationApiImpl` sang `infrastructure/` (JPA cho bảng `notifications`); thêm DTO + Swagger cho `NotificationController`.
+- [x] **`notification`**: Đã đưa `JdbcTemplate` ra khỏi `NotificationInboxService`, `NotificationApiImpl` sang `infrastructure/` (`NotificationJpaRepository` cho bảng `notifications` và `NotificationRepository` cho insert theo role `ADMIN`); đã thêm DTO (`NotificationItemResponse`, `NotificationActionResponse`) + Swagger cho `NotificationController`.
 - [ ] **`farm`**: Thêm DTO + Swagger cho `FarmController`; cân nhắc JPA cho CRUD chuồng/trại trong `FarmRepository`.
 - [ ] **`hr`**: Thêm DTO + Swagger cho `HrController`; tách query `trips` ở dòng `TODO(shipping)` trong `HrRepository` sang `ShippingApi` khi hoàn thiện read-model.
 - [ ] **`warehouse`**: Đưa `JdbcTemplate` ra khỏi `CreateProductService`, `StockIntakeService`, `WarehouseOverviewService` về `InventoryRepository`; thêm DTO + Swagger cho `WarehouseController`.

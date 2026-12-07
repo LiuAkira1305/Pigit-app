@@ -1,28 +1,22 @@
 package com.pigit.notification.application;
 
 import com.pigit.notification.NotificationApi;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.pigit.notification.infrastructure.NotificationRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class NotificationApiImpl implements NotificationApi {
 
-    private final JdbcTemplate jdbc;
+    private final NotificationRepository notificationRepository;
 
-    public NotificationApiImpl(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public NotificationApiImpl(NotificationRepository notificationRepository) {
+        this.notificationRepository = notificationRepository;
     }
 
     @Override
+    @Transactional
     public void notifyAdmins(String type, String title, String refType, Long refId) {
-        jdbc.update(
-                """
-                INSERT INTO notifications (user_id, type, title, ref_type, ref_id)
-                SELECT user_id, ?, ?, ?, ?
-                FROM users u JOIN roles r ON r.role_id = u.role_id
-                WHERE r.role_code = 'ADMIN' AND u.is_active = TRUE
-                """,
-                type, title, refType, refId
-        );
+        notificationRepository.insertForActiveAdmins(type, title, refType, refId);
     }
 }

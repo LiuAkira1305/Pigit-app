@@ -1,39 +1,54 @@
 package com.pigit.notification.application;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.pigit.notification.domain.Notification;
+import com.pigit.notification.infrastructure.NotificationJpaRepository;
+import com.pigit.notification.web.dto.response.NotificationActionResponse;
+import com.pigit.notification.web.dto.response.NotificationItemResponse;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class NotificationInboxService {
 
-    private final JdbcTemplate jdbc;
+    private final NotificationJpaRepository notificationJpaRepository;
 
-    public NotificationInboxService(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public NotificationInboxService(NotificationJpaRepository notificationJpaRepository) {
+        this.notificationJpaRepository = notificationJpaRepository;
     }
 
-    public List<Map<String, Object>> listForUser(Long userId) {
-        return jdbc.queryForList("""
-            SELECT notification_id, type, title, ref_type, ref_id, is_read, created_at
-            FROM notifications
-            WHERE user_id = ?
-            ORDER BY created_at DESC
-            LIMIT 25
-        """, userId);
+    @Transactional(readOnly = true)
+    public List<NotificationItemResponse> listForUser(Long userId) {
+        return notificationJpaRepository.findTop25ByUserIdOrderByCreatedAtDesc(userId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
 
-    public Map<String, Object> markAllRead(Long userId) {
-        jdbc.update("UPDATE notifications SET is_read = TRUE, read_at = UTC_TIMESTAMP() WHERE user_id = ? AND is_read = FALSE",
-                userId);
-        return Map.of("message", "Đã đánh dấu đã đọc tất cả.");
+    @Transactional
+    public NotificationActionResponse markAllRead(Long userId) {
+        notificationJpaRepository.markAllReadByUserId(userId, LocalDateTime.now(ZoneOffset.UTC));
+        return new NotificationActionResponse("Đã đánh dấu đã đọc tất cả.");
     }
 
-    public Map<String, Object> markOneRead(Long userId, Long notificationId) {
-        jdbc.update("UPDATE notifications SET is_read = TRUE, read_at = UTC_TIMESTAMP() WHERE notification_id = ? AND user_id = ?",
-                notificationId, userId);
-        return Map.of("message", "Đã xem thông báo.");
+    @Transactional
+    public NotificationActionResponse markOneRead(Long userId, Long notificationId) {
+        notificationJpaRepository.markOneReadByIdAndUserId(notificationId, userId, LocalDateTime.now(ZoneOffset.UTC));
+        return new NotificationActionResponse("Đã xem thông báo.");
+    }
+
+    private NotificationItemResponse toResponse(Notification notification) {
+        return new NotificationItemResponse(
+                notification.getNotificationId(),
+                notification.getType(),
+                notification.getTitle(),
+                notification.getRefType(),
+                notification.getRefId(),
+                notification.getIsRead(),
+                notification.getCreatedAt()
+        );
     }
 }
