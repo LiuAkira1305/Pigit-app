@@ -1,44 +1,61 @@
 package com.pigit.warehouse.application;
 
 import com.pigit.identity.IdentityApi;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.pigit.warehouse.domain.Product;
+import com.pigit.warehouse.infrastructure.InventoryRepository;
+import com.pigit.warehouse.infrastructure.ProductJpaRepository;
+import com.pigit.warehouse.web.dto.request.CreateProductRequest;
+import com.pigit.warehouse.web.dto.response.CreateProductResponse;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Map;
+import java.math.BigDecimal;
 
 @Service
 public class CreateProductService {
 
-    private final JdbcTemplate jdbc;
+    private final ProductJpaRepository productJpaRepository;
+    private final InventoryRepository inventoryRepository;
     private final IdentityApi identityApi;
 
-    public CreateProductService(JdbcTemplate jdbc, IdentityApi identityApi) {
-        this.jdbc = jdbc;
+    public CreateProductService(
+            ProductJpaRepository productJpaRepository,
+            InventoryRepository inventoryRepository,
+            IdentityApi identityApi
+    ) {
+        this.productJpaRepository = productJpaRepository;
+        this.inventoryRepository = inventoryRepository;
         this.identityApi = identityApi;
     }
 
-    public Map<String, Object> create(Long actorUserId, Map<String, Object> body, String ip) {
-        String code = String.valueOf(body.getOrDefault("code", "")).trim().toUpperCase();
-        String name = String.valueOf(body.getOrDefault("name", "")).trim();
-        double weightKg = body.get("weightKg") != null ? ((Number) body.get("weightKg")).doubleValue() : 25.0;
-        long importPrice = body.get("importPrice") != null ? ((Number) body.get("importPrice")).longValue() : 0L;
-        long salePrice = body.get("salePrice") != null ? ((Number) body.get("salePrice")).longValue() : 0L;
-        int minStock = body.get("minStockAlert") != null ? ((Number) body.get("minStockAlert")).intValue() : 50;
-
-        Long categoryId = jdbc.queryForObject("SELECT category_id FROM categories LIMIT 1", Long.class);
-        Long supplierId = jdbc.queryForObject("SELECT supplier_id FROM suppliers LIMIT 1", Long.class);
-
+    @Transactional
+    public CreateProductResponse create(Long actorUserId, CreateProductRequest body, String ip) {
+        String code = body.code().trim().toUpperCase();
+        String name = body.name().trim();
         if (code.isEmpty() || name.isEmpty()) {
             throw new IllegalArgumentException("Mã cám và tên mặt hàng là bắt buộc.");
         }
 
-        jdbc.update("""
-                INSERT INTO products (product_code, product_name, category_id, supplier_id, unit, unit_weight_kg, import_price, sale_price, min_stock_alert)
-                VALUES (?, ?, ?, ?, 'bao', ?, ?, ?, ?)
-                """, code, name, categoryId, supplierId, weightKg, importPrice, salePrice, minStock);
+        BigDecimal weightKg = body.weightKg() != null ? BigDecimal.valueOf(body.weightKg()) : BigDecimal.valueOf(25.0);
+        long importPrice = body.importPrice() != null ? body.importPrice() : 0L;
+        long salePrice = body.salePrice() != null ? body.salePrice() : 0L;
+        int minStock = body.minStockAlert() != null ? body.minStockAlert() : 50;
 
-        Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        identityApi.audit(actorUserId, "CREATE_PRODUCT", "products", id, ip);
-        return Map.of("productId", id, "message", "Đã thêm mặt hàng " + code + " thành công.");
+        Long categoryId = inventoryRepository.findDefaultCategoryId();
+        Long supplierId = inventoryRepository.findDefaultSupplierId();
+
+        Product saved = productJpaRepository.save(new Product(
+                code,
+                name,
+                categoryId,
+                supplierId,
+                weightKg,
+                importPrice,
+                salePrice,
+                minStock
+        ));
+
+        identityApi.audit(actorUserId, "CREATE_PRODUCT", "products", saved.getProductId(), ip);
+        return new CreateProductResponse(saved.getProductId(), "Đã thêm mặt hàng " + code + " thành công.");
     }
 }
