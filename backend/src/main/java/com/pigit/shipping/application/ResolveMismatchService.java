@@ -3,66 +3,62 @@ package com.pigit.shipping.application;
 import com.pigit.identity.IdentityApi;
 import com.pigit.ledger.LedgerApi;
 import com.pigit.sales.SalesApi;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.pigit.shipping.domain.TripStop;
+import com.pigit.shipping.infrastructure.ShippingRepository;
+import com.pigit.shipping.infrastructure.TripStopJpaRepository;
+import com.pigit.shipping.web.dto.response.ResolveMismatchResponse;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.Map;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ResolveMismatchService {
 
-    private final JdbcTemplate jdbc;
+    private final ShippingRepository shippingRepository;
+    private final TripStopJpaRepository tripStopJpaRepository;
     private final LedgerApi ledgerApi;
     private final SalesApi salesApi;
     private final IdentityApi identityApi;
 
     public ResolveMismatchService(
-            JdbcTemplate jdbc,
+            ShippingRepository shippingRepository,
+            TripStopJpaRepository tripStopJpaRepository,
             LedgerApi ledgerApi,
             SalesApi salesApi,
             IdentityApi identityApi
     ) {
-        this.jdbc = jdbc;
+        this.shippingRepository = shippingRepository;
+        this.tripStopJpaRepository = tripStopJpaRepository;
         this.ledgerApi = ledgerApi;
         this.salesApi = salesApi;
         this.identityApi = identityApi;
     }
 
     @Transactional
-    public Map<String, Object> resolve(Long adminId, long stopId, String ip) {
-        Map<String, Object> stop = jdbc.queryForMap("""
-            SELECT ts.order_id, o.customer_id,
-                   COALESCE(SUM(COALESCE(od.delivered_qty, od.ordered_qty) * od.unit_price), 0) AS actual_amount,
-                   COALESCE(SUM(COALESCE(od.delivered_qty, od.ordered_qty)), 0) AS delivered_bags
-            FROM trip_stops ts
-            JOIN orders o ON o.order_id = ts.order_id
-            JOIN order_details od ON od.order_id = o.order_id
-            WHERE ts.stop_id = ?
-            GROUP BY ts.order_id, o.customer_id
-        """, stopId);
+    public ResolveMismatchResponse resolve(Long adminId, long stopId, String ip) {
+        ShippingRepository.MismatchStopContext context = shippingRepository.findMismatchStopContext(stopId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy điểm giao hàng."));
 
-        Long orderId = ((Number) stop.get("order_id")).longValue();
-        Long customerId = ((Number) stop.get("customer_id")).longValue();
-        long actualAmount = ((Number) stop.get("actual_amount")).longValue();
-        int deliveredBags = ((Number) stop.get("delivered_bags")).intValue();
-
-        if (ledgerApi.hasLedgerForOrder(orderId)) {
+        if (ledgerApi.hasLedgerForOrder(context.orderId())) {
             throw new IllegalStateException("Đơn hàng này đã được chốt vào Sổ chính trước đó.");
         }
 
         Long ledgerId = ledgerApi.postManualDeliveryMismatch(
-                customerId,
-                orderId,
-                actualAmount,
-                "Chốt giao lệch · Thực nhận " + deliveredBags + " bao (#ORD-" + orderId + ")",
+                context.customerId(),
+                context.orderId(),
+                context.actualAmount(),
+                "Chốt giao lệch · Thực nhận " + context.deliveredBags() + " bao (#ORD-" + context.orderId() + ")",
                 adminId
         );
 
-        jdbc.update("UPDATE trip_stops SET stop_status = 'DELIVERED' WHERE stop_id = ?", stopId);
-        salesApi.finalizeMismatchDelivery(orderId);
+        TripStop stop = tripStopJpaRepository.findById(stopId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy điểm giao hàng."));
+        stop.resolveDelivered();
+        tripStopJpaRepository.save(stop);
 
+        salesApi.finalizeMismatchDelivery(context.orderId());
         identityApi.audit(adminId, "RESOLVE_MISMATCH", "main_ledgers", ledgerId, ip);
-        return Map.of("ledgerId", ledgerId, "message", "Đã chốt đơn lệch vào Sổ chính (#SC-" + ledgerId + ")!");
+        return new ResolveMismatchResponse(ledgerId, "Đã chốt đơn lệch vào Sổ chính (#SC-" + ledgerId + ")!");
     }
 }

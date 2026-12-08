@@ -1,7 +1,6 @@
 package com.pigit.hr.infrastructure;
 
 import com.pigit.hr.web.dto.response.PayrollItemResponse;
-import com.pigit.hr.web.dto.response.ShipperTripItemResponse;
 import com.pigit.hr.web.dto.response.StaffOptionResponse;
 import com.pigit.hr.web.dto.response.TimesheetItemResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,13 +38,6 @@ public class HrRepository {
             LEFT JOIN farms f ON f.farm_id = ts.farm_id
             """;
 
-    private static final String SHIPPER_TRIP_SELECT = """
-            SELECT t.trip_id, t.trip_code, t.trip_date, t.trip_status, t.payment_amount, t.payment_status,
-                   u.full_name AS shipper_name,
-                   (SELECT COUNT(*) FROM trip_stops ts WHERE ts.trip_id = t.trip_id) AS stop_count
-            FROM trips t JOIN users u ON u.user_id = t.shipper_id
-            """;
-
     private final JdbcTemplate jdbc;
 
     public HrRepository(JdbcTemplate jdbc) {
@@ -78,22 +70,6 @@ public class HrRepository {
         return jdbc.query(
                 TIMESHEET_SELECT + " WHERE ts.user_id = ? ORDER BY ts.work_date DESC LIMIT 30",
                 (rs, rowNum) -> mapTimesheet(rs),
-                userId
-        );
-    }
-
-    // TODO(shipping): shipper trip rows belong in shipping read model; temporary JDBC for HR overview UI.
-    public List<ShipperTripItemResponse> listAllShipperTrips() {
-        return jdbc.query(
-                SHIPPER_TRIP_SELECT + " ORDER BY t.trip_id DESC",
-                (rs, rowNum) -> mapShipperTrip(rs)
-        );
-    }
-
-    public List<ShipperTripItemResponse> listShipperTripsForUser(Long userId) {
-        return jdbc.query(
-                SHIPPER_TRIP_SELECT + " WHERE t.shipper_id = ? ORDER BY t.trip_id DESC",
-                (rs, rowNum) -> mapShipperTrip(rs),
                 userId
         );
     }
@@ -147,19 +123,6 @@ public class HrRepository {
                 rs.getString("note"),
                 rs.getString("emp_name"),
                 rs.getString("farm_name")
-        );
-    }
-
-    private ShipperTripItemResponse mapShipperTrip(ResultSet rs) throws SQLException {
-        return new ShipperTripItemResponse(
-                rs.getLong("trip_id"),
-                rs.getString("trip_code"),
-                toLocalDate(rs.getDate("trip_date")),
-                rs.getString("trip_status"),
-                rs.getLong("payment_amount"),
-                rs.getString("payment_status"),
-                rs.getString("shipper_name"),
-                rs.getLong("stop_count")
         );
     }
 

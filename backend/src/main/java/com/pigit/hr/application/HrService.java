@@ -69,9 +69,20 @@ public class HrService {
                 ? hrRepository.listRecentTimesheets()
                 : hrRepository.listRecentTimesheetsForUser(principal.userId()));
 
-        List<ShipperTripItemResponse> shipperTrips = isAdmin
-                ? hrRepository.listAllShipperTrips()
-                : (isShipper ? hrRepository.listShipperTripsForUser(principal.userId()) : List.of());
+        List<ShipperTripItemResponse> shipperTrips = (isAdmin || isShipper)
+                ? shippingApi.listShipperTrips(isAdmin ? null : principal.userId()).stream()
+                        .map(t -> new ShipperTripItemResponse(
+                                t.tripId(),
+                                t.tripCode(),
+                                t.tripDate(),
+                                t.tripStatus(),
+                                t.paymentAmount(),
+                                t.paymentStatus(),
+                                t.shipperName(),
+                                t.stopCount()
+                        ))
+                        .toList()
+                : List.of();
 
         List<StaffOptionResponse> staffOptions = isAdmin
                 ? hrRepository.listStaffOptions()

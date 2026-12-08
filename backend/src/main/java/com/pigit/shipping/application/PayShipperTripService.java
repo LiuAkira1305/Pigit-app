@@ -1,27 +1,33 @@
 package com.pigit.shipping.application;
 
 import com.pigit.identity.IdentityApi;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.pigit.shipping.domain.Trip;
+import com.pigit.shipping.infrastructure.TripJpaRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 @Service
 public class PayShipperTripService {
 
-    private final JdbcTemplate jdbc;
+    private final TripJpaRepository tripJpaRepository;
     private final IdentityApi identityApi;
 
-    public PayShipperTripService(JdbcTemplate jdbc, IdentityApi identityApi) {
-        this.jdbc = jdbc;
+    public PayShipperTripService(TripJpaRepository tripJpaRepository, IdentityApi identityApi) {
+        this.tripJpaRepository = tripJpaRepository;
         this.identityApi = identityApi;
     }
 
+    @Transactional
     public void pay(Long adminUserId, Long tripId, String ip) {
-        jdbc.update("""
-                UPDATE trips
-                SET payment_status = 'PAID', paid_at = UTC_TIMESTAMP(), paid_by = ?,
-                    payment_amount = COALESCE(payment_amount, 400000)
-                WHERE trip_id = ?
-                """, adminUserId, tripId);
+        Trip trip = tripJpaRepository.findById(tripId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy chuyến giao hàng."));
+        trip.markPaid(adminUserId, LocalDateTime.now(ZoneOffset.UTC));
+        tripJpaRepository.save(trip);
         identityApi.audit(adminUserId, "PAY_SHIPPER_TRIP", "trips", tripId, ip);
     }
 }
