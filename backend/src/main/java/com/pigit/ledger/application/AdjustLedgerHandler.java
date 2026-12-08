@@ -6,9 +6,6 @@ import com.pigit.ledger.infrastructure.MainLedgerRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Map;
-
 @Service
 public class AdjustLedgerHandler {
 
@@ -34,12 +31,10 @@ public class AdjustLedgerHandler {
         if (signedAmount == 0) {
             throw new IllegalArgumentException("Số tiền điều chỉnh phải khác 0.");
         }
-        List<Map<String, Object>> orig = mainLedgerRepository.findById(targetLedgerId);
-        if (orig.isEmpty()) {
-            throw new IllegalArgumentException("Không tìm thấy bút toán gốc #" + targetLedgerId);
-        }
-        Long customerId = ((Number) orig.get(0).get("customer_id")).longValue();
-        Long origAmount = ((Number) orig.get(0).get("amount")).longValue();
+        MainLedgerRepository.MainLedgerLookup orig = mainLedgerRepository.findLookupById(targetLedgerId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy bút toán gốc #" + targetLedgerId));
+        Long customerId = orig.customerId();
+        Long origAmount = orig.amount();
         String txType = signedAmount > 0 ? "DEBT" : "PAYMENT";
         long absAmount = Math.abs(signedAmount);
 

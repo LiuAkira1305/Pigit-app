@@ -1,13 +1,12 @@
 package com.pigit.ledger.application;
 
 import com.pigit.identity.IdentityApi;
+import com.pigit.ledger.domain.DraftLedger;
 import com.pigit.ledger.domain.DraftStatus;
 import com.pigit.ledger.infrastructure.DraftLedgerRepository;
 import com.pigit.ledger.infrastructure.LedgerAuditLogRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.Map;
 
 @Service
 public class ConfirmDraftHandler {
@@ -31,13 +30,13 @@ public class ConfirmDraftHandler {
 
     @Transactional
     public Long handle(Long adminId, long draftId, String ip) {
-        Map<String, Object> draft = draftLedgerRepository.requirePending(draftId);
-        Long customerId = ((Number) draft.get("customer_id")).longValue();
-        String txType = (String) draft.get("transaction_type");
-        Long amount = ((Number) draft.get("amount")).longValue();
-        String note = (String) draft.get("note");
+        DraftLedger draft = draftLedgerRepository.requirePending(draftId);
+        Long customerId = draft.getCustomerId();
+        String txType = draft.getTransactionType();
+        Long amount = draft.getAmount();
+        String note = draft.getNote();
 
-        draftLedgerRepository.markProcessed(draftId, DraftStatus.CONFIRMED, adminId, null);
+        draftLedgerRepository.markProcessed(draft, DraftStatus.CONFIRMED, adminId, null);
         Long ledgerId = ledgerPostingService.postDraftApproved(customerId, txType, amount, draftId, note, adminId);
         auditLogRepository.logDraftAction(draftId, ledgerId, adminId, "CONFIRM", amount, amount, "Duyệt phiếu nháp vào Sổ chính");
         identityApi.audit(adminId, "CONFIRM_DRAFT", "draft_ledgers", draftId, ip);
