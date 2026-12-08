@@ -1,10 +1,11 @@
 package com.pigit.reporting.application;
 
+import com.pigit.reporting.DebtAgingReport;
+import com.pigit.reporting.FarmProfitReport;
 import com.pigit.reporting.ReportingApi;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class ReportingApiImpl implements ReportingApi {
@@ -16,12 +17,12 @@ public class ReportingApiImpl implements ReportingApi {
     }
 
     @Override
-    public List<Map<String, Object>> debtAging() {
+    public List<DebtAgingReport> debtAging() {
         return reportingService.debtAging();
     }
 
     @Override
-    public List<Map<String, Object>> farmProfit() {
+    public List<FarmProfitReport> farmProfit() {
         return reportingService.farmProfit();
     }
 }

@@ -3,8 +3,10 @@ package com.pigit.ledger.application;
 import com.pigit.ledger.infrastructure.DraftLedgerRepository;
 import com.pigit.ledger.infrastructure.LedgerAuditLogRepository;
 import com.pigit.ledger.infrastructure.MainLedgerRepository;
+import com.pigit.ledger.web.dto.response.DebtAgingItemResponse;
 import com.pigit.ledger.web.dto.response.DebtSummaryResponse;
 import com.pigit.ledger.web.dto.response.DraftLedgerItemResponse;
+import com.pigit.ledger.web.dto.response.FarmProfitItemResponse;
 import com.pigit.ledger.web.dto.response.LedgerAuditLogResponse;
 import com.pigit.ledger.web.dto.response.LedgerOverviewResponse;
 import com.pigit.reporting.ReportingApi;
@@ -48,9 +50,40 @@ public class LedgerQueryService {
     }
 
     public DebtSummaryResponse debtAndFinance() {
-        return new DebtSummaryResponse(
-                reportingApi.debtAging(),
-                reportingApi.farmProfit()
-        );
+        List<DebtAgingItemResponse> agingDebts = reportingApi.debtAging().stream()
+                .map(d -> new DebtAgingItemResponse(
+                        d.customerId(),
+                        d.fullName(),
+                        d.phone(),
+                        d.addressText(),
+                        d.creditLimit(),
+                        d.note(),
+                        d.totalDebt(),
+                        d.totalPaid(),
+                        d.bucket0To30(),
+                        d.bucket31To60(),
+                        d.bucket61To90(),
+                        d.bucketOver90()
+                ))
+                .toList();
+
+        List<FarmProfitItemResponse> farmProfit = reportingApi.farmProfit().stream()
+                .map(f -> new FarmProfitItemResponse(
+                        f.allocationId(),
+                        f.penName(),
+                        f.farmName(),
+                        f.batchCode(),
+                        f.initialQty(),
+                        f.currentQty(),
+                        f.status(),
+                        f.revenue(),
+                        f.seedCost(),
+                        f.feedCost(),
+                        f.medicineCost(),
+                        f.laborCost()
+                ))
+                .toList();
+
+        return new DebtSummaryResponse(agingDebts, farmProfit);
     }
 }
