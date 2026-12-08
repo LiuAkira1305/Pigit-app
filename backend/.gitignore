@@ -36,3 +36,8 @@ bin/
 
 ### Log files ###
 *.log
+
+### Local secrets (TiDB / DB passwords) ###
+src/main/resources/application-local.yml
+.env
+.env.*
