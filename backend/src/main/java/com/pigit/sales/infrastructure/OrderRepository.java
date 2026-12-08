@@ -5,7 +5,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import java.util.Map;
 
 @Repository
 public class OrderRepository {
@@ -17,10 +16,17 @@ public class OrderRepository {
     }
 
     public OrderSnapshot findSnapshot(long orderId) {
-        Map<String, Object> header = jdbc.queryForMap("""
+        OrderHeaderRow header = jdbc.queryForObject("""
                 SELECT order_id, customer_id, total_amount, payment_status, order_status
                 FROM orders WHERE order_id = ?
-                """, orderId);
+                """, (rs, rowNum) -> new OrderHeaderRow(
+                rs.getLong("order_id"),
+                rs.getLong("customer_id"),
+                rs.getLong("total_amount"),
+                rs.getString("payment_status"),
+                rs.getString("order_status")
+        ), orderId);
+
         List<OrderSnapshot.OrderLine> lines = jdbc.query("""
                 SELECT product_id, ordered_qty, delivered_qty, unit_price FROM order_details WHERE order_id = ?
                 """, (rs, rowNum) -> new OrderSnapshot.OrderLine(
@@ -31,13 +37,22 @@ public class OrderRepository {
         ), orderId);
 
         return new OrderSnapshot(
-                ((Number) header.get("order_id")).longValue(),
-                ((Number) header.get("customer_id")).longValue(),
-                ((Number) header.get("total_amount")).longValue(),
-                (String) header.get("payment_status"),
-                (String) header.get("order_status"),
+                header.orderId(),
+                header.customerId(),
+                header.totalAmount(),
+                header.paymentStatus(),
+                header.orderStatus(),
                 lines
         );
+    }
+
+    private record OrderHeaderRow(
+            long orderId,
+            long customerId,
+            long totalAmount,
+            String paymentStatus,
+            String orderStatus
+    ) {
     }
 
     public void updateStatus(long orderId, String status) {
