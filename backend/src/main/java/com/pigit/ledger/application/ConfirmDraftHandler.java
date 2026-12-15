@@ -1,45 +1,68 @@
 package com.pigit.ledger.application;
 
 import com.pigit.identity.IdentityApi;
-import com.pigit.ledger.domain.DraftStatus;
-import com.pigit.ledger.infrastructure.DraftLedgerRepository;
-import com.pigit.ledger.infrastructure.LedgerAuditLogRepository;
+import com.pigit.ledger.domain.DraftEntry;
+import com.pigit.ledger.domain.LedgerAuditAction;
+import com.pigit.ledger.domain.LedgerAuditLog;
+import com.pigit.ledger.infrastructure.DraftLedgerJpaRepository;
+import com.pigit.ledger.infrastructure.LedgerAuditLogJpaRepository;
+import com.pigit.shared.exception.BusinessException;
+import com.pigit.shared.exception.ErrorCode;
+import com.pigit.shared.time.BusinessClock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Map;
+import java.time.Instant;
 
 @Service
 public class ConfirmDraftHandler {
 
-    private final DraftLedgerRepository draftLedgerRepository;
+    private final DraftLedgerJpaRepository draftRepository;
     private final LedgerPostingService ledgerPostingService;
-    private final LedgerAuditLogRepository auditLogRepository;
+    private final LedgerAuditLogJpaRepository auditLogRepository;
     private final IdentityApi identityApi;
+    private final BusinessClock clock;
 
     public ConfirmDraftHandler(
-            DraftLedgerRepository draftLedgerRepository,
+            DraftLedgerJpaRepository draftRepository,
             LedgerPostingService ledgerPostingService,
-            LedgerAuditLogRepository auditLogRepository,
-            IdentityApi identityApi
+            LedgerAuditLogJpaRepository auditLogRepository,
+            IdentityApi identityApi,
+            BusinessClock clock
     ) {
-        this.draftLedgerRepository = draftLedgerRepository;
+        this.draftRepository = draftRepository;
         this.ledgerPostingService = ledgerPostingService;
         this.auditLogRepository = auditLogRepository;
         this.identityApi = identityApi;
+        this.clock = clock;
     }
 
     @Transactional
     public Long handle(Long adminId, long draftId, String ip) {
-        Map<String, Object> draft = draftLedgerRepository.requirePending(draftId);
-        Long customerId = ((Number) draft.get("customer_id")).longValue();
-        String txType = (String) draft.get("transaction_type");
-        Long amount = ((Number) draft.get("amount")).longValue();
-        String note = (String) draft.get("note");
+        DraftEntry draft = draftRepository.findByIdForUpdate(draftId)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy phiếu nháp #" + draftId));
 
-        draftLedgerRepository.markProcessed(draftId, DraftStatus.CONFIRMED, adminId, null);
-        Long ledgerId = ledgerPostingService.postDraftApproved(customerId, txType, amount, draftId, note, adminId);
-        auditLogRepository.logDraftAction(draftId, ledgerId, adminId, "CONFIRM", amount, amount, "Duyệt phiếu nháp vào Sổ chính");
+        if (draft.isCounterSale()) {
+            throw BusinessException.conflict(ErrorCode.CONFLICT,
+                    "Phiếu #DN-" + draftId + " là bán tại quầy chờ duyệt. Dùng nút Duyệt bán tại quầy (trừ kho + DEBT/PAYMENT).");
+        }
+
+        Instant now = clock.now();
+        draft.confirm(adminId, now);
+        draftRepository.save(draft);
+
+        Long ledgerId = ledgerPostingService.postDraftApproved(
+                draft.getCustomerId(),
+                draft.getTransactionType(),
+                draft.getAmount(),
+                draftId,
+                draft.getNote(),
+                adminId
+        );
+        auditLogRepository.save(LedgerAuditLog.forDraftAction(
+                draftId, ledgerId, adminId, LedgerAuditAction.CONFIRM,
+                draft.getAmount(), draft.getAmount(), "Duyệt phiếu nháp vào Sổ chính", now
+        ));
         identityApi.audit(adminId, "CONFIRM_DRAFT", "draft_ledgers", draftId, ip);
         return ledgerId;
     }

@@ -1,99 +1,167 @@
 package com.pigit.sales.application;
 
-import com.pigit.ledger.LedgerApi;
-import com.pigit.notification.NotificationApi;
 import com.pigit.sales.OrderSnapshot;
 import com.pigit.sales.SalesApi;
-import com.pigit.sales.infrastructure.OrderRepository;
-import com.pigit.warehouse.WarehouseApi;
+import com.pigit.sales.domain.Order;
+import com.pigit.sales.domain.OrderStatus;
+import com.pigit.sales.domain.PaymentStatus;
+import com.pigit.sales.infrastructure.OrderJpaRepository;
+import com.pigit.sales.web.dto.SalesDtos.CreatePhoneOrderRequest;
+import com.pigit.sales.web.dto.SalesDtos.OrderItemRequest;
+import com.pigit.shared.exception.BusinessException;
+import com.pigit.shared.exception.ErrorCode;
+import com.pigit.shared.time.BusinessClock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
+/**
+ * Pure Sales module boundary — manages Order/OrderDetail state transitions ONLY.
+ * Orchestration of warehouse deduction and ledger posting belongs to the shipping module.
+ */
 @Service
 public class SalesApiImpl implements SalesApi {
 
-    private final OrderRepository orderRepository;
-    private final WarehouseApi warehouseApi;
-    private final LedgerApi ledgerApi;
-    private final NotificationApi notificationApi;
+    private final OrderJpaRepository orderRepo;
     private final CreateOrderHandler createOrderHandler;
+    private final BusinessClock clock;
 
     public SalesApiImpl(
-            OrderRepository orderRepository,
-            WarehouseApi warehouseApi,
-            LedgerApi ledgerApi,
-            NotificationApi notificationApi,
-            CreateOrderHandler createOrderHandler
+            OrderJpaRepository orderRepo,
+            CreateOrderHandler createOrderHandler,
+            BusinessClock clock
     ) {
-        this.orderRepository = orderRepository;
-        this.warehouseApi = warehouseApi;
-        this.ledgerApi = ledgerApi;
-        this.notificationApi = notificationApi;
+        this.orderRepo = orderRepo;
         this.createOrderHandler = createOrderHandler;
+        this.clock = clock;
     }
 
     @Override
     @Transactional
+    @SuppressWarnings("unchecked")
     public Long createPhoneOrder(Long actorUserId, Map<String, Object> body, String ip) {
-        return createOrderHandler.handle(actorUserId, body, ip);
-    }
+        Long customerId = ((Number) body.get("customerId")).longValue();
+        PaymentStatus paymentStatus = body.get("paymentStatus") != null
+                ? PaymentStatus.valueOf(String.valueOf(body.get("paymentStatus")).trim().toUpperCase())
+                : PaymentStatus.DEBT;
+        LocalDate expectedReceiveDate = body.get("expectedReceiveDate") != null
+                && !String.valueOf(body.get("expectedReceiveDate")).isBlank()
+                ? LocalDate.parse(String.valueOf(body.get("expectedReceiveDate")).trim())
+                : null;
+        String note = body.get("note") != null ? String.valueOf(body.get("note")) : null;
 
-    @Override
-    @Transactional
-    public void recordDelivered(Long orderId, Long actorUserId) {
-        OrderSnapshot order = orderRepository.findSnapshot(orderId);
-        orderRepository.setDeliveredQtyFromOrdered(orderId);
-        orderRepository.updateStatus(orderId, "DELIVERED");
-
-        long actualTotal = 0;
-        for (OrderSnapshot.OrderLine line : order.lines()) {
-            int qty = line.orderedQty();
-            actualTotal += qty * line.unitPrice();
-            warehouseApi.issueForSale(orderId, line.productId(), qty, actorUserId);
+        List<Map<String, Object>> rawItems = (List<Map<String, Object>>) body.get("items");
+        if (rawItems == null || rawItems.isEmpty()) {
+            throw BusinessException.badRequest(ErrorCode.VALIDATION_ERROR, "Đơn hàng phải có ít nhất 1 mặt hàng.");
+        }
+        List<OrderItemRequest> items = new ArrayList<>();
+        for (Map<String, Object> item : rawItems) {
+            items.add(new OrderItemRequest(
+                    ((Number) item.get("productId")).longValue(),
+                    ((Number) item.get("qty")).intValue(),
+                    ((Number) item.get("unitPrice")).longValue()
+            ));
         }
 
-        if (!ledgerApi.hasLedgerForOrder(orderId)) {
-            long debtAmount = actualTotal > 0 ? actualTotal : order.totalAmount();
-            ledgerApi.postDeliveryDebt(
-                    order.customerId(),
-                    orderId,
-                    debtAmount,
-                    "Giao hàng tận trại · Đơn #ORD-" + orderId
-            );
-        }
-    }
-
-    @Override
-    public void markDelivering(Long orderId) {
-        orderRepository.updateStatus(orderId, "DELIVERING");
-    }
-
-    @Override
-    public void markMismatch(Long orderId, int deliveredQty, String note) {
-        orderRepository.setDeliveredQty(orderId, deliveredQty);
-        orderRepository.updateStatusWithNote(orderId, "MISMATCH_QTY", note);
-        notificationApi.notifyAdmins(
-                "DELIVERY_MISMATCH",
-                "Đơn #ORD-" + orderId + " giao lệch số bao cần chủ đại lý xác nhận",
-                "ORDER",
-                orderId
+        return createOrderHandler.handle(
+                actorUserId,
+                new CreatePhoneOrderRequest(customerId, paymentStatus, expectedReceiveDate, note, items),
+                ip
         );
     }
 
     @Override
+    @Transactional
+    public OrderSnapshot recordDelivered(Long orderId) {
+        Order order = loadForUpdate(orderId);
+        order.markDeliveredFull(clock.now());
+        orderRepo.save(order);
+        return toSnapshot(order);
+    }
+
+    @Override
+    @Transactional
+    public void markDelivering(Long orderId) {
+        Order order = loadForUpdate(orderId);
+        order.markDelivering(clock.now());
+        orderRepo.save(order);
+    }
+
+    @Override
+    @Transactional
+    public OrderSnapshot markMismatch(Long orderId, Map<Long, Integer> deliveredByProductId, String note) {
+        Order order = loadForUpdate(orderId);
+        order.markMismatch(deliveredByProductId, note, clock.now());
+        orderRepo.save(order);
+        return toSnapshot(order);
+    }
+
+    @Override
+    @Transactional
     public void markFailed(Long orderId) {
-        orderRepository.updateStatus(orderId, "FAILED");
+        Order order = loadForUpdate(orderId);
+        order.markFailed(clock.now());
+        orderRepo.save(order);
     }
 
     @Override
-    public void finalizeMismatchDelivery(Long orderId) {
-        orderRepository.updateStatus(orderId, "DELIVERED");
+    @Transactional
+    public OrderSnapshot finalizeMismatchDelivery(Long orderId) {
+        Order order = loadForUpdate(orderId);
+        order.finalizeMismatchDelivery(clock.now());
+        orderRepo.save(order);
+        return toSnapshot(order);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public OrderSnapshot getOrder(Long orderId) {
-        return orderRepository.findSnapshot(orderId);
+        return toSnapshot(load(orderId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderSnapshot> listOrdersByStatuses(List<String> statuses) {
+        List<OrderStatus> parsed = statuses.stream().map(OrderStatus::valueOf).toList();
+        return orderRepo.findByOrderStatusInOrderByOrderIdDesc(parsed).stream().map(this::toSnapshot).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderSnapshot> listOrdersForCustomer(Long customerId) {
+        return orderRepo.findByCustomerIdOrderByOrderIdDesc(customerId).stream().map(this::toSnapshot).toList();
+    }
+
+    private Order load(Long orderId) {
+        return orderRepo.findByIdWithDetails(orderId)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy đơn hàng #" + orderId));
+    }
+
+    private Order loadForUpdate(Long orderId) {
+        return orderRepo.findByIdForUpdate(orderId)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy đơn hàng #" + orderId));
+    }
+
+    private OrderSnapshot toSnapshot(Order order) {
+        List<OrderSnapshot.OrderLine> lines = order.getDetails().stream()
+                .map(d -> new OrderSnapshot.OrderLine(
+                        d.getProductId(),
+                        d.getOrderedQty(),
+                        d.getDeliveredQty(),
+                        d.getUnitPrice()
+                ))
+                .toList();
+        return new OrderSnapshot(
+                order.getOrderId(),
+                order.getCustomerId(),
+                order.getTotalAmount(),
+                order.getPaymentStatus().name(),
+                order.getOrderStatus().name(),
+                lines
+        );
     }
 }

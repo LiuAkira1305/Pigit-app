@@ -2,13 +2,12 @@ package com.pigit.shipping.application;
 
 import com.pigit.identity.IdentityApi;
 import com.pigit.sales.SalesApi;
+import com.pigit.shared.time.BusinessClock;
+import com.pigit.shipping.web.dto.ShippingDtos.CreateTripRequest;
+import com.pigit.shipping.web.dto.ShippingDtos.TripIdMessageResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
 
 @Service
 public class CreateTripService {
@@ -16,20 +15,20 @@ public class CreateTripService {
     private final JdbcTemplate jdbc;
     private final SalesApi salesApi;
     private final IdentityApi identityApi;
+    private final BusinessClock clock;
 
-    public CreateTripService(JdbcTemplate jdbc, SalesApi salesApi, IdentityApi identityApi) {
+    public CreateTripService(JdbcTemplate jdbc, SalesApi salesApi, IdentityApi identityApi, BusinessClock clock) {
         this.jdbc = jdbc;
         this.salesApi = salesApi;
         this.identityApi = identityApi;
+        this.clock = clock;
     }
 
     @Transactional
-    @SuppressWarnings("unchecked")
-    public Map<String, Object> create(Long actorUserId, Map<String, Object> body, String ip) {
-        Long shipperId = ((Number) body.get("shipperId")).longValue();
-        long paymentAmount = body.get("paymentAmount") != null ? ((Number) body.get("paymentAmount")).longValue() : 450000L;
-        List<Number> orderIds = (List<Number>) body.get("orderIds");
-        if (orderIds == null || orderIds.isEmpty()) {
+    public TripIdMessageResponse create(Long actorUserId, CreateTripRequest body, String ip) {
+        Long shipperId = body.shipperId();
+        long paymentAmount = body.paymentAmount() != null ? body.paymentAmount() : 450_000L;
+        if (body.orderIds() == null || body.orderIds().isEmpty()) {
             throw new IllegalArgumentException("Cần chọn ít nhất 1 đơn hàng để xếp chuyến.");
         }
 
@@ -41,18 +40,17 @@ public class CreateTripService {
         jdbc.update("""
                 INSERT INTO trips (trip_code, shipper_id, trip_date, trip_status, payment_amount, payment_status, created_by)
                 VALUES (?, ?, ?, 'ACTIVE', ?, 'UNPAID', ?)
-                """, tripCode, shipperId, LocalDate.now(), paymentAmount, actorUserId);
+                """, tripCode, shipperId, clock.today(), paymentAmount, actorUserId);
         Long tripId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
 
         int stopOrder = 1;
-        for (Number oid : orderIds) {
-            long orderId = oid.longValue();
+        for (Long orderId : body.orderIds()) {
             jdbc.update("INSERT INTO trip_stops (trip_id, order_id, stop_order, stop_status) VALUES (?, ?, ?, 'PENDING')",
                     tripId, orderId, stopOrder++);
             salesApi.markDelivering(orderId);
         }
 
         identityApi.audit(actorUserId, "CREATE_TRIP", "trips", tripId, ip);
-        return Map.of("tripId", tripId, "tripCode", tripCode, "message", "Đã xếp chuyến " + tripCode + " thành công!");
+        return new TripIdMessageResponse(tripId, tripCode, "Đã xếp chuyến " + tripCode + " thành công!");
     }
 }

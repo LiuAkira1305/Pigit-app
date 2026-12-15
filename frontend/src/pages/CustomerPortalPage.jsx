@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Truck,
   FileText,
@@ -10,7 +11,7 @@ import {
   HelpCircle
 } from 'lucide-react';
 import AnimatedIcon from '../components/common/AnimatedIcon';
-import { apiFetch } from '../services/api';
+import { apiFetch, getCurrentUser } from '../services/api';
 
 const formatVND = (val) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(val) || 0)) + 'đ';
 
@@ -25,6 +26,11 @@ const orderStatusMeta = (status) => {
 };
 
 const CustomerPortalPage = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const currentUser = getCurrentUser();
+  const isAdmin = currentUser?.roleCode === 'ADMIN';
+  const customerIdParam = searchParams.get('customerId') || '';
+
   const [activeTab, setActiveTab] = useState('tracking');
   const [profile, setProfile] = useState(null);
   const [orders, setOrders] = useState([]);
@@ -33,6 +39,7 @@ const CustomerPortalPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const [adminCustomerIdInput, setAdminCustomerIdInput] = useState(customerIdParam);
 
   const triggerToast = (msg) => {
     setToast(msg);
@@ -40,52 +47,94 @@ const CustomerPortalPage = () => {
   };
 
   useEffect(() => {
-    apiFetch('/portal/me')
+    const endpoint = isAdmin
+      ? (customerIdParam ? `/admin/customers/${customerIdParam}` : null)
+      : '/portal/me';
+
+    if (!endpoint) {
+      setLoading(false);
+      setProfile(null);
+      setError('');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    apiFetch(endpoint)
       .then((data) => {
         const p = data.profile || {};
+        const customerId = p.customerId ?? p.customer_id ?? customerIdParam;
         setProfile({
-          code: `KH-${String(p.customer_id || 1).padStart(4, '0')}`,
-          name: p.full_name || 'Khách hàng',
+          code: `KH-${String(customerId || 1).padStart(4, '0')}`,
+          name: p.fullName || p.full_name || 'Khách hàng',
           phone: p.phone || '',
-          address: p.address_text || '',
-          creditLimit: Number(p.credit_limit || 80000000),
-          totalPurchased: Number(p.total_purchased || 0),
-          totalPaid: Number(p.total_paid || 0),
-          currentDebt: Number(p.current_debt || 0)
+          address: p.address || p.address_text || '',
+          totalPurchased: Number(p.totalPurchased ?? p.total_purchased ?? 0),
+          totalPaid: Number(p.totalPaid ?? p.total_paid ?? 0),
+          currentDebt: Number(p.currentDebt ?? p.current_debt ?? 0)
         });
         const mappedOrders = (data.orders || []).map((o) => {
-          const meta = orderStatusMeta(o.order_status);
+          const status = o.orderStatus || o.order_status;
+          const meta = orderStatusMeta(status);
           return {
-            rawId: o.order_id,
-            orderId: `ORD-${o.order_id}`,
-            tripCode: o.trip_code || 'Chưa xếp chuyến',
-            createdAt: o.order_date || '',
-            status: o.order_status,
+            rawId: o.orderCode || o.order_id || o.orderCode,
+            orderId: o.orderCode || (o.order_id ? `ORD-${o.order_id}` : 'ORD-?'),
+            tripCode: o.tripCode || o.trip_code || 'Chưa xếp chuyến',
+            createdAt: o.orderDate || o.order_date || '',
+            status,
             statusLabel: meta.label,
             statusCls: meta.cls,
             eta: meta.eta,
-            shipperName: o.shipper_name || 'Đang phân công',
-            shipperPhone: o.shipper_phone || '0905214387',
-            totalAmount: Number(o.total_amount || 0),
-            itemsSummary: o.items_summary || o.note || 'Đơn cám chăn nuôi',
-            orderedQty: Number(o.ordered_qty || 0),
-            deliveredQty: Number(o.delivered_qty || 0),
+            shipperName: o.shipperName || o.shipper_name || 'Đang phân công',
+            shipperPhone: o.shipperPhone || o.shipper_phone || '',
+            totalAmount: Number(o.totalAmount ?? o.total_amount ?? 0),
+            itemsSummary: o.itemsSummary || o.items_summary || o.note || 'Đơn cám chăn nuôi',
+            orderedQty: Number(o.orderedQty ?? o.ordered_qty ?? 0),
+            deliveredQty: Number(o.deliveredQty ?? o.delivered_qty ?? 0),
             note: o.note || ''
           };
         });
         setOrders(mappedOrders);
         if (mappedOrders.length > 0) setSelectedOrderId(mappedOrders[0].rawId);
         setRepayments((data.repayments || []).map((r) => ({
-          id: `SC-${r.ledger_id}`,
-          date: r.transaction_date || '',
+          id: r.repaymentCode || (r.ledger_id ? `SC-${r.ledger_id}` : 'TT-?'),
+          date: r.transactionDate || r.transaction_date || '',
           amount: Number(r.amount || 0),
-          collector: r.collector_name || 'Cửa hàng',
+          collector: r.collectorName || r.collector_name || 'Cửa hàng',
           note: r.note || 'Thanh toán tiền cám'
         })));
       })
       .catch((err) => setError(err.message || 'Không tải được dữ liệu khách hàng.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [isAdmin, customerIdParam]);
+
+  if (isAdmin && !customerIdParam) {
+    return (
+      <div className="card-friendly p-8 max-w-md space-y-4">
+        <h3 className="heading-friendly text-base font-extrabold text-gray-900">Xem cổng khách hàng (Admin)</h3>
+        <p className="text-xs text-gray-600">Nhập mã khách hàng để xem hồ sơ, đơn hàng và công nợ. Không dùng /api/portal/me.</p>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const id = String(adminCustomerIdInput || '').trim();
+            if (!id) return;
+            setSearchParams({ customerId: id });
+          }}
+        >
+          <input
+            type="number"
+            min="1"
+            placeholder="customerId"
+            value={adminCustomerIdInput}
+            onChange={(e) => setAdminCustomerIdInput(e.target.value)}
+            className="flex-1 px-3.5 py-2.5 rounded-xl border-2 border-gray-200 text-xs focus:outline-none focus:border-[#22C55E]"
+          />
+          <button type="submit" className="btn-duo-soft px-4 py-2.5 text-xs">Xem</button>
+        </form>
+      </div>
+    );
+  }
 
   if (loading) {
     return <div className="card-friendly p-10 text-center text-xs text-gray-500 font-bold">Đang tải cổng tra cứu khách hàng...</div>;
@@ -97,8 +146,6 @@ const CustomerPortalPage = () => {
 
   const selectedOrder = orders.find((o) => o.rawId === selectedOrderId) || orders[0] || null;
   const inTransitCount = orders.filter((o) => o.status === 'DELIVERING').length;
-  const creditUsagePct = profile.creditLimit > 0 ? Math.min(100, Math.round((profile.currentDebt / profile.creditLimit) * 100)) : 0;
-
   return (
     <div className="flex flex-col gap-6 pb-12 animate-pop">
       {toast && (
@@ -135,13 +182,13 @@ const CustomerPortalPage = () => {
             <span className="heading-friendly text-lg font-extrabold text-amber-300">{formatVND(profile.currentDebt)}</span>
           </div>
           <div className="pr-3 border-r border-white/15">
-            <span className="text-[11px] text-emerald-200 block">Hạn mức mua nợ</span>
-            <span className="heading-friendly text-lg font-extrabold text-white">{formatVND(profile.creditLimit)}</span>
+            <span className="text-[11px] text-emerald-200 block">Đã thanh toán</span>
+            <span className="heading-friendly text-lg font-extrabold text-white">{formatVND(profile.totalPaid)}</span>
           </div>
           <div>
-            <span className="text-[11px] text-emerald-200 block">Còn mua thêm được</span>
+            <span className="text-[11px] text-emerald-200 block">Tổng đã mua</span>
             <span className="heading-friendly text-lg font-extrabold text-emerald-300">
-              {formatVND(Math.max(0, profile.creditLimit - profile.currentDebt))}
+              {formatVND(profile.totalPurchased)}
             </span>
           </div>
         </div>
@@ -365,13 +412,9 @@ const CustomerPortalPage = () => {
             <div className="bg-gradient-to-br from-[#0B4E3A] to-[#136B4E] text-white rounded-3xl p-5 shadow-soft">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-emerald-100 font-bold">Còn đang nợ lại</span>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/15 text-white">{creditUsagePct}% hạn mức</span>
               </div>
               <p className="heading-friendly text-2xl font-extrabold text-amber-300 mt-1">{formatVND(profile.currentDebt)}</p>
-              <div className="w-full h-2.5 bg-white/20 rounded-full overflow-hidden mt-3">
-                <div className="h-full bg-amber-400 rounded-full transition-all" style={{ width: `${creditUsagePct}%` }} />
-              </div>
-              <span className="text-[11px] text-emerald-100 mt-1.5 block">Hạn mức cửa hàng cấp: {formatVND(profile.creditLimit)}</span>
+              <span className="text-[11px] text-emerald-100 mt-1.5 block">Đối chiếu theo Sổ chính cửa hàng</span>
             </div>
           </div>
 
@@ -412,9 +455,9 @@ const CustomerPortalPage = () => {
           <div className="w-20 h-20 rounded-3xl bg-[#EEF8F2] border-2 border-[#CDE7D7] flex items-center justify-center mb-4 animate-float">
             <AnimatedIcon name="wave" size={44} />
           </div>
-          <h3 className="heading-friendly text-2xl font-extrabold text-gray-900">Cần đặt cám gấp hoặc nâng hạn mức mùa vụ?</h3>
+          <h3 className="heading-friendly text-2xl font-extrabold text-gray-900">Cần đặt cám gấp hoặc hỗ trợ giao hàng?</h3>
           <p className="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed max-w-lg">
-            Đại lý Pigit luôn sẵn sàng ghép chuyến xe giao tận trại trong buổi sáng hoặc hỗ trợ nâng hạn mức mua nợ khi đàn heo vào giai đoạn thúc xuất chuồng.
+            Đại lý Pigit luôn sẵn sàng ghép chuyến xe giao tận trại trong buổi sáng khi đàn heo vào giai đoạn thúc xuất chuồng.
           </p>
           <div className="bg-[#F6FBF8] border-2 border-[#DFEDE4] rounded-3xl p-5 w-full mt-6 text-left flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>

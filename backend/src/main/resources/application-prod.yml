@@ -1,0 +1,10 @@
+# Production profile defaults (override via env when needed).
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false
+
+pigit:
+  security:
+    cookie-secure: true

@@ -1,10 +1,19 @@
 package com.pigit.warehouse.infrastructure;
 
+import com.pigit.shared.exception.BusinessException;
+import com.pigit.shared.exception.ErrorCode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 @Repository
 public class InventoryRepository {
+
+    public record LotAllocation(Long importDetailId, int quantity) {
+    }
 
     private final JdbcTemplate jdbc;
 
@@ -12,63 +21,111 @@ public class InventoryRepository {
         this.jdbc = jdbc;
     }
 
-    public void upsertInventory(Long productId, Long farmId, int delta) {
+    /**
+     * Acquires row-level locks on {@code inventories} strictly in {@code product_id ASC} order
+     * to prevent deadlocks during multi-product order issuance (Architecture 1.10).
+     */
+    public void lockInventoryRowsInProductOrder(List<Long> productIds, Long farmId) {
+        if (productIds == null || productIds.isEmpty()) {
+            return;
+        }
+        List<Long> sortedDistinct = productIds.stream().distinct().sorted().toList();
+        long locKey = farmId == null ? 0L : farmId;
+        String placeholders = String.join(",", Collections.nCopies(sortedDistinct.size(), "?"));
+        List<Object> params = new ArrayList<>(sortedDistinct.size() + 1);
+        params.addAll(sortedDistinct);
+        params.add(locKey);
+
+        jdbc.queryForList(
+                "SELECT inventory_id FROM inventories WHERE product_id IN (" + placeholders + ") AND location_key = ? ORDER BY product_id ASC FOR UPDATE",
+                Long.class,
+                params.toArray()
+        );
+    }
+
+    /**
+     * Atomic positive increment (upsert) on {@code inventories}.
+     */
+    public void addInventory(Long productId, Long farmId, int qty) {
+        if (qty <= 0) {
+            throw new IllegalArgumentException("Số lượng cộng tồn kho phải lớn hơn 0.");
+        }
         long locKey = farmId == null ? 0L : farmId;
         int updated = jdbc.update(
                 "UPDATE inventories SET quantity = quantity + ?, version = version + 1 WHERE product_id = ? AND location_key = ?",
-                delta, productId, locKey
+                qty, productId, locKey
         );
         if (updated == 0) {
-            if (delta < 0) {
-                throw new IllegalStateException("Tồn kho không đủ để thực hiện thao tác này.");
-            }
-            jdbc.update("INSERT INTO inventories (product_id, farm_id, quantity) VALUES (?, ?, ?)", productId, farmId, delta);
+            jdbc.update(
+                    "INSERT INTO inventories (product_id, farm_id, quantity) VALUES (?, ?, ?)",
+                    productId, farmId, qty
+            );
         }
     }
 
-    public void deductHomeStock(long productId, int qty) {
-        jdbc.update(
-                "UPDATE inventories SET quantity = GREATEST(0, quantity - ?), version = version + 1 WHERE product_id = ? AND location_key = 0",
-                qty, productId
-        );
+    /**
+     * Atomic stock deduction: NEVER clamps to 0. Throws {@code INSUFFICIENT_STOCK} if stock is insufficient.
+     */
+    public void deductAtomic(Long productId, Long farmId, int qty) {
+        if (qty <= 0) {
+            throw new IllegalArgumentException("Số lượng trừ tồn kho phải lớn hơn 0.");
+        }
+        if (!tryDeductAtomic(productId, farmId, qty)) {
+            throw BusinessException.conflict(
+                    ErrorCode.INSUFFICIENT_STOCK,
+                    "Số lượng tồn kho của sản phẩm #" + productId + " không đủ để xuất " + qty + " đơn vị."
+            );
+        }
     }
 
-    public void recordMovement(
-            Long productId,
-            Long farmId,
-            int qtyChange,
-            String reason,
-            Long importDetailId,
-            Long orderId,
-            String note,
-            Long createdBy
-    ) {
-        jdbc.update("""
-                INSERT INTO stock_movements (product_id, farm_id, qty_change, reason, import_detail_id, order_id, note, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, productId, farmId, qtyChange, reason, importDetailId, orderId, note, createdBy);
-    }
-
-    public void recordFeedIssue(Long feedUsageId, Long productId, Long farmId, int bags, Long createdBy) {
-        jdbc.update("""
-                INSERT INTO stock_movements (product_id, farm_id, qty_change, reason, feed_usage_id, note, created_by)
-                VALUES (?, ?, ?, 'FEED_ISSUE', ?, 'Xuất cám cho heo ăn tại chuồng', ?)
-                """, productId, farmId, -bags, feedUsageId, createdBy);
-    }
-
-    public void deductFeedStock(long productId, long farmId, int bags) {
+    public boolean tryDeductAtomic(Long productId, Long farmId, int qty) {
+        long locKey = farmId == null ? 0L : farmId;
         int updated = jdbc.update(
                 "UPDATE inventories SET quantity = quantity - ?, version = version + 1 WHERE product_id = ? AND location_key = ? AND quantity >= ?",
-                bags, productId, farmId, bags
+                qty, productId, locKey, qty
         );
-        if (updated == 0) {
-            int homeUpdated = jdbc.update(
-                    "UPDATE inventories SET quantity = quantity - ?, version = version + 1 WHERE product_id = ? AND location_key = 0 AND quantity >= ?",
-                    bags, productId, bags
-            );
-            if (homeUpdated == 0) {
-                throw new IllegalStateException("Tồn kho cám không đủ để xuất " + bags + " bao.");
+        return updated > 0;
+    }
+
+    /**
+     * Computes FIFO lot deductions ordered by {@code expiry_date ASC, detail_id ASC}
+     * so {@code v_lot_balances} and {@code v_expiring_lots} remain accurate.
+     */
+    public List<LotAllocation> allocateFifo(Long productId, Long farmId, int requiredQty) {
+        List<LotRow> lots = farmId == null
+                ? jdbc.query("""
+                        SELECT detail_id, qty_remaining
+                        FROM v_lot_balances
+                        WHERE product_id = ? AND destination_farm_id IS NULL AND qty_remaining > 0
+                        ORDER BY expiry_date ASC, detail_id ASC
+                        """, (rs, i) -> new LotRow(rs.getLong("detail_id"), rs.getInt("qty_remaining")), productId)
+                : jdbc.query("""
+                        SELECT detail_id, qty_remaining
+                        FROM v_lot_balances
+                        WHERE product_id = ? AND destination_farm_id = ? AND qty_remaining > 0
+                        ORDER BY expiry_date ASC, detail_id ASC
+                        """, (rs, i) -> new LotRow(rs.getLong("detail_id"), rs.getInt("qty_remaining")), productId, farmId);
+
+        List<LotAllocation> allocations = new ArrayList<>();
+        int remaining = requiredQty;
+        for (LotRow lot : lots) {
+            if (remaining <= 0) {
+                break;
+            }
+            int take = Math.min(remaining, lot.qtyRemaining());
+            if (take > 0) {
+                allocations.add(new LotAllocation(lot.detailId(), take));
+                remaining -= take;
             }
         }
+        if (remaining > 0) {
+            // Residual stock (e.g. transferred stock without a local import_detail) still posts a movement
+            // so v_stock_balances stays 100% consistent with inventories.
+            allocations.add(new LotAllocation(null, remaining));
+        }
+        return allocations;
+    }
+
+    private record LotRow(long detailId, int qtyRemaining) {
     }
 }

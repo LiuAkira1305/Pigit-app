@@ -51,7 +51,12 @@ const DebtAndFinancePage = () => {
           note: payNote
         })
       });
-      triggerToast(res.message);
+      const paid = res.amountPaid != null ? formatVND(res.amountPaid) : formatVND(payAmount);
+      const remain = res.remainingDebt != null ? formatVND(res.remainingDebt) : null;
+      triggerToast(
+        res.message ||
+          `Đã trả ${paid}` + (remain != null ? ` · Còn nợ ${remain}` : '')
+      );
       setPaymentModal(false);
       loadData();
     } catch (err) {
@@ -152,7 +157,6 @@ const DebtAndFinancePage = () => {
                   </div>
                   <div className="p-4 rounded-2xl bg-[#F6FBF8] border border-[#DFEDE4] space-y-2 text-xs">
                     <div className="flex justify-between"><span className="text-gray-500">Tổng nợ hiện tại:</span><span className="font-extrabold text-gray-900 text-sm">{formatVND(selectedDebt.total_debt)}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-500">Hạn mức nợ tối đa:</span><span className="font-bold text-[#0B4E3A]">{formatVND(selectedDebt.credit_limit)}</span></div>
                     <div className="flex justify-between"><span className="text-gray-500">Đã trả tích lũy:</span><span className="font-bold text-[#15803D]">{formatVND(selectedDebt.total_paid)}</span></div>
                   </div>
                   {selectedDebt.note && (

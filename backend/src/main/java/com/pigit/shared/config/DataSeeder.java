@@ -4,12 +4,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
+@Profile({"dev", "local"})
 public class DataSeeder implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DataSeeder.class);
@@ -25,8 +27,6 @@ public class DataSeeder implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        ensureExtensionColumns();
-
         Integer userCount = jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
         if (userCount != null && userCount > 0) {
             log.info("Database already seeded ({} users). Skipping seed.", userCount);
@@ -84,11 +84,11 @@ public class DataSeeder implements ApplicationRunner {
 
         // 3. Customers (linked & phone-only)
         jdbc.update("""
-            INSERT INTO customers (full_name, phone, address_text, user_id, credit_limit, tier, note) VALUES
-            ('Lê Văn Hùng',    '0905888111', 'Thôn 3, Hòa Phong, Hòa Vang',      ?, 80000000,  'Trại vệ tinh',   'Nuôi 3 chuồng heo thịt, thanh toán đúng hẹn'),
-            ('Phạm Thị Lan',   '0914882190', 'Gần cầu Hào Lễ, Điện Thọ',         NULL, 150000000, 'Đại lý cấp 1',   'Đại lý phân phối khu vực Điện Bàn'),
-            ('Võ Minh Tuấn',   '0983115602', 'Xóm Đông, Điện Thọ, Điện Bàn',     NULL, 40000000,  'Hộ chăn nuôi lẻ','Khách đặt qua điện thoại'),
-            ('Nguyễn Thị Hoa', '0935719404', 'Thôn Phong Nam, Hòa Châu',         NULL, 60000000,  'Trại vệ tinh',   'Sắp xuất lứa heo tháng này')
+            INSERT INTO customers (full_name, phone, address_text, user_id, tier, note) VALUES
+            ('Lê Văn Hùng',    '0905888111', 'Thôn 3, Hòa Phong, Hòa Vang',      ?, 'Trại vệ tinh',   'Nuôi 3 chuồng heo thịt, thanh toán đúng hẹn'),
+            ('Phạm Thị Lan',   '0914882190', 'Gần cầu Hào Lễ, Điện Thọ',         NULL, 'Đại lý cấp 1',   'Đại lý phân phối khu vực Điện Bàn'),
+            ('Võ Minh Tuấn',   '0983115602', 'Xóm Đông, Điện Thọ, Điện Bàn',     NULL, 'Hộ chăn nuôi lẻ','Khách đặt qua điện thoại'),
+            ('Nguyễn Thị Hoa', '0935719404', 'Thôn Phong Nam, Hòa Châu',         NULL, 'Trại vệ tinh',   'Sắp xuất lứa heo tháng này')
         """, customerUserId);
 
         Long cust1 = jdbc.queryForObject("SELECT customer_id FROM customers WHERE phone = '0905888111'", Long.class);
@@ -319,24 +319,5 @@ public class DataSeeder implements ApplicationRunner {
 
     private Long getUserIdByPhone(String phone) {
         return jdbc.queryForObject("SELECT user_id FROM users WHERE phone = ?", Long.class, phone);
-    }
-
-    private void ensureExtensionColumns() {
-        addColumnIfMissing("users", "email", "VARCHAR(120) NULL AFTER phone");
-        addColumnIfMissing("customers", "credit_limit", "BIGINT NOT NULL DEFAULT 80000000 AFTER address_text");
-        addColumnIfMissing("customers", "tier", "VARCHAR(60) NOT NULL DEFAULT 'Hộ chăn nuôi lẻ' AFTER credit_limit");
-    }
-
-    private void addColumnIfMissing(String table, String column, String definition) {
-        Integer exists = jdbc.queryForObject(
-                """
-                SELECT COUNT(*) FROM information_schema.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
-                """,
-                Integer.class, table, column
-        );
-        if (exists == null || exists == 0) {
-            jdbc.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
-        }
     }
 }

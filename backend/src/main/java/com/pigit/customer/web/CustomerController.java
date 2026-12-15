@@ -1,15 +1,18 @@
 package com.pigit.customer.web;
 
 import com.pigit.customer.application.CustomerService;
+import com.pigit.customer.web.dto.CustomerDtos.*;
 import com.pigit.identity.UserPrincipal;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
+@Tag(name = "Customers", description = "Quản lý khách hàng và công nợ.")
 @RestController
 @RequestMapping("/api/customers")
 public class CustomerController {
@@ -22,37 +25,66 @@ public class CustomerController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','COMPANY_STAFF')")
-    public List<Map<String, Object>> listCustomers() {
+    public List<CustomerWithBalanceResponse> listCustomers() {
         return customerService.listCustomers();
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','COMPANY_STAFF')")
+    public CustomerDetailResponse getCustomer(@PathVariable Long id) {
+        return customerService.getCustomer(id);
     }
 
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
-    public Map<String, Object> createCustomer(
+    public CustomerIdMessageResponse createCustomer(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody CreateCustomerRequest body,
             HttpServletRequest request
     ) {
-        String name = String.valueOf(body.getOrDefault("name", "")).trim();
-        String phone = String.valueOf(body.getOrDefault("phone", "")).trim();
-        String address = String.valueOf(body.getOrDefault("address", "")).trim();
-        String tier = String.valueOf(body.getOrDefault("tier", "Hộ chăn nuôi lẻ")).trim();
-        long creditLimit = body.get("creditLimit") != null ? ((Number) body.get("creditLimit")).longValue() : 50_000_000L;
-        String note = String.valueOf(body.getOrDefault("note", "")).trim();
-        return customerService.createCustomer(
-                principal.userId(), name, phone, address, creditLimit, tier, note, request.getRemoteAddr()
-        );
+        return customerService.createCustomer(principal.userId(), body, request.getRemoteAddr());
     }
 
-    @PatchMapping("/{id}/credit-limit")
-    @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> updateCreditLimit(
-            @AuthenticationPrincipal UserPrincipal admin,
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
+    public CustomerIdMessageResponse updateCustomer(
+            @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody UpdateCustomerRequest body,
             HttpServletRequest request
     ) {
-        long limit = ((Number) body.get("creditLimit")).longValue();
-        return customerService.updateCreditLimit(admin.userId(), id, limit, request.getRemoteAddr());
+        return customerService.updateCustomer(principal.userId(), id, body, request.getRemoteAddr());
     }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public CustomerIdMessageResponse softDeleteCustomer(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @PathVariable Long id,
+            HttpServletRequest request
+    ) {
+        return customerService.softDeleteCustomer(admin.userId(), id, request.getRemoteAddr());
+    }
+
+    @PutMapping("/{id}/user")
+    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
+    public CustomerUserLinkResponse linkUser(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody LinkUserRequest body,
+            HttpServletRequest request
+    ) {
+        return customerService.linkUser(principal.userId(), id, body.userId(), request.getRemoteAddr());
+    }
+
+    @DeleteMapping("/{id}/user")
+    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
+    public CustomerIdMessageResponse unlinkUser(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            HttpServletRequest request
+    ) {
+        return customerService.unlinkUser(principal.userId(), id, request.getRemoteAddr());
+    }
+
 }

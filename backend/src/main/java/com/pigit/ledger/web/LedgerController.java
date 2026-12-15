@@ -2,14 +2,19 @@ package com.pigit.ledger.web;
 
 import com.pigit.identity.UserPrincipal;
 import com.pigit.ledger.application.*;
+import com.pigit.ledger.web.dto.LedgerDtos.*;
+import com.pigit.shared.web.dto.MessageResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
+@Tag(name = "Ledger", description = "Sổ cái, phiếu nháp và thanh toán nợ.")
 @RestController
 @RequestMapping("/api")
 public class LedgerController {
@@ -17,131 +22,202 @@ public class LedgerController {
     private final LedgerQueryService ledgerQueryService;
     private final AdjustLedgerHandler adjustLedgerHandler;
     private final CreateDraftHandler createDraftHandler;
+    private final UpdateDraftHandler updateDraftHandler;
+    private final DeleteDraftHandler deleteDraftHandler;
     private final ConfirmDraftHandler confirmDraftHandler;
     private final AdjustDraftHandler adjustDraftHandler;
     private final CancelDraftHandler cancelDraftHandler;
     private final RecordPaymentHandler recordPaymentHandler;
+    private final RecordDirectDebtHandler recordDirectDebtHandler;
 
     public LedgerController(
             LedgerQueryService ledgerQueryService,
             AdjustLedgerHandler adjustLedgerHandler,
             CreateDraftHandler createDraftHandler,
+            UpdateDraftHandler updateDraftHandler,
+            DeleteDraftHandler deleteDraftHandler,
             ConfirmDraftHandler confirmDraftHandler,
             AdjustDraftHandler adjustDraftHandler,
             CancelDraftHandler cancelDraftHandler,
-            RecordPaymentHandler recordPaymentHandler
+            RecordPaymentHandler recordPaymentHandler,
+            RecordDirectDebtHandler recordDirectDebtHandler
     ) {
         this.ledgerQueryService = ledgerQueryService;
         this.adjustLedgerHandler = adjustLedgerHandler;
         this.createDraftHandler = createDraftHandler;
+        this.updateDraftHandler = updateDraftHandler;
+        this.deleteDraftHandler = deleteDraftHandler;
         this.confirmDraftHandler = confirmDraftHandler;
         this.adjustDraftHandler = adjustDraftHandler;
         this.cancelDraftHandler = cancelDraftHandler;
         this.recordPaymentHandler = recordPaymentHandler;
+        this.recordDirectDebtHandler = recordDirectDebtHandler;
     }
 
     @GetMapping("/ledgers")
-    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','COMPANY_STAFF')")
-    public Map<String, Object> listLedgers() {
-        return ledgerQueryService.listLedgersWithSummary();
+    @PreAuthorize("hasRole('ADMIN')")
+    public LedgerListResponse listLedgers(
+            @RequestParam(required = false) Long beforeId,
+            @RequestParam(required = false) Integer limit
+    ) {
+        return ledgerQueryService.listLedgersWithSummary(beforeId, limit);
     }
 
     @GetMapping("/ledgers/audit-logs")
-    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
-    public List<Map<String, Object>> auditLogs() {
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<LedgerAuditLogResponse> auditLogs() {
         return ledgerQueryService.auditLogs();
     }
 
     @PostMapping("/ledgers/adjust")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> adjustLedger(
+    public LedgerIdMessageResponse adjustLedger(
             @AuthenticationPrincipal UserPrincipal admin,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody AdjustLedgerRequest body,
             HttpServletRequest request
     ) {
-        Long targetLedgerId = ((Number) body.get("ledgerId")).longValue();
-        long signedAmount = ((Number) body.get("amount")).longValue();
-        String note = String.valueOf(body.getOrDefault("note", "Điều chỉnh bút toán sổ chính")).trim();
-        Long newLedgerId = adjustLedgerHandler.handle(admin.userId(), targetLedgerId, signedAmount, note, request.getRemoteAddr());
-        return Map.of("ledgerId", newLedgerId, "message", "Đã lập phiếu điều chỉnh thành công.");
+        String note = (body.note() != null && !body.note().isBlank())
+                ? body.note().trim()
+                : "Điều chỉnh bút toán sổ chính";
+        Long newLedgerId = adjustLedgerHandler.handle(
+                admin.userId(), body.ledgerId(), body.amount(), note, request.getRemoteAddr()
+        );
+        return new LedgerIdMessageResponse(newLedgerId, "Đã lập phiếu điều chỉnh thành công.");
+    }
+
+    @PostMapping("/ledgers/direct-debt")
+    @PreAuthorize("hasRole('ADMIN')")
+    public LedgerIdMessageResponse recordDirectDebt(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @Valid @RequestBody DirectEntryRequest body,
+            HttpServletRequest request
+    ) {
+        String note = (body.note() != null && !body.note().isBlank())
+                ? body.note().trim()
+                : "Admin ghi nợ trực tiếp vào Sổ chính";
+        Long ledgerId = recordDirectDebtHandler.handle(
+                admin.userId(), body.customerId(), body.amount(), note, request.getRemoteAddr()
+        );
+        return new LedgerIdMessageResponse(ledgerId, "Đã ghi nợ trực tiếp vào Sổ chính (#SC-" + ledgerId + ").");
     }
 
     @GetMapping("/drafts")
     @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','COMPANY_STAFF')")
-    public List<Map<String, Object>> listDrafts() {
+    public List<DraftLedgerResponse> listDrafts() {
         return ledgerQueryService.listDrafts();
     }
 
     @PostMapping("/drafts")
-    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','COMPANY_STAFF')")
-    public Map<String, Object> createDraft(
+    @PreAuthorize("hasRole('SENIOR_STAFF')")
+    public DraftIdMessageResponse createDraft(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody CreateDraftRequest body,
             HttpServletRequest request
     ) {
-        Long customerId = ((Number) body.get("customerId")).longValue();
-        String txType = String.valueOf(body.getOrDefault("transactionType", "DEBT")).toUpperCase();
-        long amount = ((Number) body.get("amount")).longValue();
-        String note = String.valueOf(body.getOrDefault("note", "")).trim();
-        Long draftId = createDraftHandler.handle(principal.userId(), customerId, txType, amount, note, request.getRemoteAddr());
-        return Map.of("draftId", draftId, "message", "Đã lưu phiếu nháp #DN-" + draftId + " chờ duyệt!");
+        Long draftId = createDraftHandler.handle(
+                principal.userId(),
+                body.customerId(),
+                body.resolvedTransactionType(),
+                body.amount(),
+                body.note() != null ? body.note().trim() : "",
+                request.getRemoteAddr()
+        );
+        return new DraftIdMessageResponse(draftId, "Đã lưu phiếu nháp #DN-" + draftId + " chờ duyệt!");
+    }
+
+    @PutMapping("/drafts/{id}")
+    @PreAuthorize("hasRole('SENIOR_STAFF')")
+    public DraftIdMessageResponse updateDraft(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateDraftRequest body,
+            HttpServletRequest request
+    ) {
+        updateDraftHandler.handle(
+                principal.userId(),
+                id,
+                body.customerId(),
+                body.resolvedTransactionType(),
+                body.amount(),
+                body.note() != null ? body.note().trim() : "",
+                request.getRemoteAddr()
+        );
+        return new DraftIdMessageResponse(id, "Đã cập nhật phiếu nháp #DN-" + id + " thành công.");
+    }
+
+    @DeleteMapping("/drafts/{id}")
+    @PreAuthorize("hasRole('SENIOR_STAFF')")
+    public DraftIdMessageResponse deleteDraft(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            HttpServletRequest request
+    ) {
+        deleteDraftHandler.handle(principal.userId(), id, request.getRemoteAddr());
+        return new DraftIdMessageResponse(id, "Đã xóa phiếu nháp #DN-" + id + ".");
     }
 
     @PostMapping("/drafts/{id}/confirm")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> confirmDraft(
+    public LedgerIdMessageResponse confirmDraft(
             @AuthenticationPrincipal UserPrincipal admin,
             @PathVariable Long id,
             HttpServletRequest request
     ) {
         Long ledgerId = confirmDraftHandler.handle(admin.userId(), id, request.getRemoteAddr());
-        return Map.of("ledgerId", ledgerId, "message", "Đã duyệt phiếu #DN-" + id + " vào Sổ chính (#SC-" + ledgerId + ").");
+        return new LedgerIdMessageResponse(ledgerId, "Đã duyệt phiếu #DN-" + id + " vào Sổ chính (#SC-" + ledgerId + ").");
     }
 
     @PostMapping("/drafts/{id}/adjust")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> adjustAndConfirmDraft(
+    public LedgerIdMessageResponse adjustAndConfirmDraft(
             @AuthenticationPrincipal UserPrincipal admin,
             @PathVariable Long id,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody AdjustDraftRequest body,
             HttpServletRequest request
     ) {
-        long newAmount = ((Number) body.get("newAmount")).longValue();
-        String adjustNote = String.valueOf(body.getOrDefault("note", "Điều chỉnh số tiền trước khi chốt sổ")).trim();
-        Long ledgerId = adjustDraftHandler.handle(admin.userId(), id, newAmount, adjustNote, request.getRemoteAddr());
-        return Map.of("ledgerId", ledgerId, "message", "Đã chỉnh tiền và chốt vào Sổ chính (#SC-" + ledgerId + ").");
+        String adjustNote = (body.note() != null && !body.note().isBlank())
+                ? body.note().trim()
+                : "Điều chỉnh số tiền trước khi chốt sổ";
+        Long ledgerId = adjustDraftHandler.handle(
+                admin.userId(), id, body.newAmount(), adjustNote, request.getRemoteAddr()
+        );
+        return new LedgerIdMessageResponse(ledgerId, "Đã chỉnh tiền và chốt vào Sổ chính (#SC-" + ledgerId + ").");
     }
 
+    @Operation(summary = "Hủy phiếu nháp")
     @PostMapping("/drafts/{id}/cancel")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> cancelDraft(
+    public MessageResponse cancelDraft(
             @AuthenticationPrincipal UserPrincipal admin,
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, Object> body,
+            @Valid @RequestBody(required = false) CancelDraftRequest body,
             HttpServletRequest request
     ) {
-        String reason = body != null ? String.valueOf(body.getOrDefault("reason", "Hủy phiếu nháp")) : "Hủy phiếu nháp";
+        String reason = (body != null && body.reason() != null && !body.reason().isBlank())
+                ? body.reason().trim()
+                : "Hủy phiếu nháp";
         cancelDraftHandler.handle(admin.userId(), id, reason, request.getRemoteAddr());
-        return Map.of("message", "Đã hủy phiếu nháp #DN-" + id + ".");
+        return new MessageResponse("Đã hủy phiếu nháp #DN-" + id + ".");
     }
 
     @GetMapping("/debt/summary")
     @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
-    public Map<String, Object> debtAndFinance() {
+    public DebtFinanceResponse debtAndFinance() {
         return ledgerQueryService.debtAndFinance();
     }
 
     @PostMapping("/debt/settle")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> recordPayment(
+    public RecordPaymentResponse recordPayment(
             @AuthenticationPrincipal UserPrincipal admin,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody DirectEntryRequest body,
             HttpServletRequest request
     ) {
-        Long customerId = ((Number) body.get("customerId")).longValue();
-        long amount = ((Number) body.get("amount")).longValue();
-        String note = String.valueOf(body.getOrDefault("note", "Khách trả nợ tại cửa hàng")).trim();
-        Long ledgerId = recordPaymentHandler.handle(admin.userId(), customerId, amount, note, request.getRemoteAddr());
-        return Map.of("ledgerId", ledgerId, "message", "Đã ghi nhận thu nợ thành công (#SC-" + ledgerId + ").");
+        String note = (body.note() != null && !body.note().isBlank())
+                ? body.note().trim()
+                : "Khách trả nợ tại cửa hàng";
+        return recordPaymentHandler.handle(
+                admin.userId(), body.customerId(), body.amount(), note, request.getRemoteAddr()
+        );
     }
 }

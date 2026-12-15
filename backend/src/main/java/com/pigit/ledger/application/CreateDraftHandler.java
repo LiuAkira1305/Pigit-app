@@ -1,40 +1,64 @@
 package com.pigit.ledger.application;
 
 import com.pigit.identity.IdentityApi;
-import com.pigit.ledger.infrastructure.DraftLedgerRepository;
-import com.pigit.notification.NotificationApi;
+import com.pigit.ledger.DraftAwaitingConfirmation;
+import com.pigit.ledger.domain.DraftEntry;
+import com.pigit.ledger.domain.TransactionType;
+import com.pigit.ledger.infrastructure.DraftLedgerJpaRepository;
+import com.pigit.shared.time.BusinessClock;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
+import java.util.Map;
 
 @Service
 public class CreateDraftHandler {
 
-    private final DraftLedgerRepository draftLedgerRepository;
-    private final NotificationApi notificationApi;
+    private final DraftLedgerJpaRepository draftRepository;
     private final IdentityApi identityApi;
+    private final BusinessClock clock;
+    private final ApplicationEventPublisher events;
 
     public CreateDraftHandler(
-            DraftLedgerRepository draftLedgerRepository,
-            NotificationApi notificationApi,
-            IdentityApi identityApi
+            DraftLedgerJpaRepository draftRepository,
+            IdentityApi identityApi,
+            BusinessClock clock,
+            ApplicationEventPublisher events
     ) {
-        this.draftLedgerRepository = draftLedgerRepository;
-        this.notificationApi = notificationApi;
+        this.draftRepository = draftRepository;
         this.identityApi = identityApi;
+        this.clock = clock;
+        this.events = events;
     }
 
     @Transactional
     public Long handle(Long actorUserId, Long customerId, String transactionType, long amount, String note, String ip) {
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Số tiền giao dịch phải lớn hơn 0.");
-        }
-        Long draftId = draftLedgerRepository.insertPending(
-                actorUserId, customerId, transactionType.toUpperCase(), amount, note, LocalDate.now()
+        DraftEntry draft = DraftEntry.createPending(
+                actorUserId,
+                customerId,
+                TransactionType.from(transactionType),
+                amount,
+                note,
+                clock.today(),
+                clock.now()
         );
-        notificationApi.notifyAdmins("ORDER_AWAITING_CONFIRM", "Có phiếu nháp mới #DN-" + draftId + " chờ duyệt", "DRAFT", draftId);
-        identityApi.audit(actorUserId, "CREATE_DRAFT", "draft_ledgers", draftId, ip);
-        return draftId;
+        draft = draftRepository.saveAndFlush(draft);
+        events.publishEvent(new DraftAwaitingConfirmation(
+                draft.getDraftId(),
+                customerId,
+                draft.getTransactionType().name(),
+                amount
+        ));
+        identityApi.audit(
+                actorUserId,
+                "CREATE_DRAFT",
+                "draft_ledgers",
+                draft.getDraftId(),
+                null,
+                Map.of("customerId", customerId, "transactionType", draft.getTransactionType().name(), "amount", amount),
+                ip
+        );
+        return draft.getDraftId();
     }
 }

@@ -35,13 +35,24 @@ const MenuPage = () => {
       canAccessPath(roleCode, '/admin/hr') ? safe('/hr/overview') : null
     ]).then(([drafts, customers, inv, farm, logi, hr]) => {
       const pendingDrafts = (drafts || []).filter((d) => d.status === 'PENDING').length;
-      const totalDebt = (customers || []).reduce((s, c) => s + Number(c.current_debt || 0), 0);
-      const totalCollected = (customers || []).reduce((s, c) => s + Number(c.total_paid || 0), 0);
-      const totalStockBags = (inv?.products || []).reduce((s, p) => s + Number(p.home_stock || 0) + Number(p.farm_stock || 0), 0);
-      const expiringLots = (inv?.lots || []).filter((l) => Number(l.days_left ?? 99) <= 30 && Number(l.days_left ?? 99) >= 0).length;
-      const totalPigs = (farm?.pens || []).reduce((s, p) => s + Number(p.current_qty || 0), 0);
-      const activeTrips = (logi?.trips || []).filter((t) => t.trip_status !== 'COMPLETED_LOCKED').length;
-      const mismatchOrders = (logi?.orders || []).filter((o) => o.order_status === 'MISMATCH_QTY').length;
+      const totalDebt = (customers || []).reduce((s, c) => s + Number(c.currentDebt ?? c.current_debt ?? 0), 0);
+      const totalCollected = (customers || []).reduce((s, c) => s + Number(c.totalPaid ?? c.total_paid ?? 0), 0);
+      const totalStockBags = (inv?.products || []).reduce(
+        (s, p) => s + Number(p.homeStock ?? p.home_stock ?? 0) + Number(p.farmStock ?? p.farm_stock ?? 0),
+        0
+      );
+      const expiringLots = (inv?.lots || []).filter((l) => {
+        const days = Number(l.daysLeft ?? l.days_left ?? 99);
+        return days <= 30 && days >= 0;
+      }).length;
+      const totalPigs = (farm?.pens || []).reduce((s, p) => s + Number(p.currentQty ?? p.current_qty ?? 0), 0);
+      const activeTrips = (logi?.trips || []).filter(
+        (t) => (t.tripStatus ?? t.trip_status) !== 'COMPLETED_LOCKED'
+      ).length;
+      const pendingOrders = logi?.pendingOrders || logi?.pending_orders || logi?.orders || [];
+      const mismatchOrders = pendingOrders.filter(
+        (o) => (o.orderStatus ?? o.order_status) === 'MISMATCH_QTY'
+      ).length;
       const staffCount = (hr?.payrolls || []).length;
 
       setStats({
@@ -59,19 +70,26 @@ const MenuPage = () => {
     });
   }, [roleCode]);
 
+  const canOpenMainLedger = canAccessPath(roleCode, '/admin');
+  const ledgerWorkspacePath = canOpenMainLedger ? '/admin' : '/admin/pos';
+
   const workspaces = [
     {
       id: 'ledger-sales',
       title: 'Sổ sách & Bán cám',
-      subtitle: 'Ghi nợ nhanh, duyệt sổ nháp & sổ chính',
+      subtitle: canOpenMainLedger
+        ? 'Ghi nợ nhanh, duyệt sổ nháp & sổ chính'
+        : 'Bán hàng, ghi nợ & theo dõi sổ nháp chờ duyệt',
       description: 'Bán cám tại quầy hoặc giao tận trại, tự động tính chiết khấu cho đại lý và lưu lịch sử thu nợ rõ ràng.',
       animIcon: 'ledger',
-      path: '/admin',
+      path: ledgerWorkspacePath,
       badge: `${stats.pendingDrafts} phiếu chờ duyệt`,
       badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
       accentBorder: 'hover:border-[#22C55E]',
       stats: `${formatVND(stats.totalDebt)} dư nợ · ${stats.customerCount} khách hàng`,
-      features: ['Sổ chính minh bạch', 'Bán hàng tại quầy', 'Duyệt phiếu nháp', 'Theo dõi thu nợ']
+      features: canOpenMainLedger
+        ? ['Sổ chính minh bạch', 'Bán hàng tại quầy', 'Duyệt phiếu nháp', 'Theo dõi thu nợ']
+        : ['Bán hàng tại quầy', 'Lập phiếu nháp', 'Theo dõi công nợ', 'Xem khách hàng']
     },
     {
       id: 'inventory',
@@ -175,7 +193,7 @@ const MenuPage = () => {
                 <span>Bán cám &amp; Ghi nợ ngay</span>
               </Link>
             )}
-            {canAccessPath(roleCode, '/admin') && (
+            {canOpenMainLedger && (
               <Link
                 to="/admin"
                 className="px-5 py-3 rounded-2xl bg-white text-[#0B4E3A] hover:bg-emerald-50 font-extrabold text-xs sm:text-sm shadow-[0_3px_0_0_#CBE4D5] active:translate-y-[2px] transition-all flex items-center gap-2"

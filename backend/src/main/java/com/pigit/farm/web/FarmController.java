@@ -1,14 +1,18 @@
 package com.pigit.farm.web;
 
 import com.pigit.farm.application.FarmService;
+import com.pigit.farm.web.dto.FarmDtos.*;
 import com.pigit.identity.UserPrincipal;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
+import java.util.List;
 
+@Tag(name = "Farm", description = "Trang trại, đàn heo, cho ăn và xuất chuồng.")
 @RestController
 @RequestMapping("/api/farm")
 public class FarmController {
@@ -21,76 +25,165 @@ public class FarmController {
 
     @GetMapping("/overview")
     @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF','FARM_STAFF')")
-    public Map<String, Object> overview(@AuthenticationPrincipal UserPrincipal principal) {
+    public FarmOverviewResponse overview(@AuthenticationPrincipal UserPrincipal principal) {
         return farmService.overview(principal);
+    }
+
+    @GetMapping("/farms")
+    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
+    public List<FarmSummaryRow> listFarms() {
+        return farmService.listFarms();
+    }
+
+    @PostMapping("/farms")
+    @PreAuthorize("hasRole('ADMIN')")
+    public FarmIdMessageResponse createFarm(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @Valid @RequestBody FarmRequest body,
+            HttpServletRequest request
+    ) {
+        return farmService.createFarm(admin.userId(), body, request.getRemoteAddr());
+    }
+
+    @PutMapping("/farms/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public FarmIdMessageResponse updateFarm(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @PathVariable Long id,
+            @Valid @RequestBody FarmRequest body,
+            HttpServletRequest request
+    ) {
+        return farmService.updateFarm(admin.userId(), id, body, request.getRemoteAddr());
+    }
+
+    @DeleteMapping("/farms/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public FarmIdMessageResponse softDeleteFarm(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @PathVariable Long id,
+            HttpServletRequest request
+    ) {
+        return farmService.softDeleteFarm(admin.userId(), id, request.getRemoteAddr());
+    }
+
+    @GetMapping("/farms/{id}/employees")
+    @PreAuthorize("hasAnyRole('ADMIN','SENIOR_STAFF')")
+    public List<FarmEmployeeRow> listFarmEmployees(@PathVariable Long id) {
+        return farmService.listFarmEmployees(id);
+    }
+
+    @PostMapping("/farms/{id}/employees")
+    @PreAuthorize("hasRole('ADMIN')")
+    public FarmEmployeeAssignmentResponse assignEmployee(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @PathVariable Long id,
+            @Valid @RequestBody AssignEmployeeRequest body,
+            HttpServletRequest request
+    ) {
+        return farmService.assignEmployee(admin.userId(), id, body.userId(), request.getRemoteAddr());
+    }
+
+    @DeleteMapping("/farms/{farmId}/employees/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public FarmEmployeeAssignmentResponse unassignEmployee(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @PathVariable Long farmId,
+            @PathVariable Long userId,
+            HttpServletRequest request
+    ) {
+        return farmService.unassignEmployee(admin.userId(), farmId, userId, request.getRemoteAddr());
+    }
+
+    /** Replace all farm assignments for a user (owned by farm module / FarmApi). */
+    @PutMapping("/users/{userId}/farms")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ReplaceUserFarmsResponse replaceUserFarms(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @PathVariable Long userId,
+            @Valid @RequestBody ReplaceUserFarmsRequest body,
+            HttpServletRequest request
+    ) {
+        return farmService.replaceUserFarms(admin.userId(), userId, body.farmIds(), request.getRemoteAddr());
     }
 
     @PostMapping("/pens")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> createPen(
+    public PenIdMessageResponse createPen(
             @AuthenticationPrincipal UserPrincipal admin,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody PenRequest body,
             HttpServletRequest request
     ) {
-        Long farmId = ((Number) body.get("farmId")).longValue();
-        String penName = String.valueOf(body.getOrDefault("penName", "")).trim();
-        return farmService.createPen(admin.userId(), farmId, penName, request.getRemoteAddr());
+        return farmService.createPen(admin.userId(), body, request.getRemoteAddr());
+    }
+
+    @PostMapping("/pig-batches")
+    @PreAuthorize("hasRole('ADMIN')")
+    public PigImportBatchResponse createPigImportBatch(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @Valid @RequestBody PigImportBatchRequest body,
+            HttpServletRequest request
+    ) {
+        return farmService.createPigImportBatch(admin.userId(), body, request.getRemoteAddr());
+    }
+
+    @PostMapping("/pig-allocations")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AllocatePigsResponse allocatePigs(
+            @AuthenticationPrincipal UserPrincipal admin,
+            @Valid @RequestBody PigAllocateRequest body,
+            HttpServletRequest request
+    ) {
+        return farmService.allocatePigs(admin.userId(), body, request.getRemoteAddr());
     }
 
     @PostMapping("/feed-logs")
     @PreAuthorize("hasAnyRole('ADMIN','FARM_STAFF')")
-    public Map<String, Object> logFeed(
+    public FeedUsageResponse logWarehouseFeed(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody WarehouseFeedRequest body,
             HttpServletRequest request
     ) {
-        Long allocationId = ((Number) body.get("allocationId")).longValue();
-        Long productId = ((Number) body.get("productId")).longValue();
-        int bags = ((Number) body.get("bags")).intValue();
-        return farmService.logFeed(principal, allocationId, productId, bags, request.getRemoteAddr());
+        return farmService.logWarehouseFeed(principal, body, request.getRemoteAddr());
+    }
+
+    @PostMapping("/feed-logs/manual")
+    @PreAuthorize("hasAnyRole('ADMIN','FARM_STAFF')")
+    public FeedUsageResponse logManualFeed(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody ManualFeedRequest body,
+            HttpServletRequest request
+    ) {
+        return farmService.logManualFeed(principal, body, request.getRemoteAddr());
     }
 
     @PostMapping("/health-reports")
     @PreAuthorize("hasAnyRole('ADMIN','FARM_STAFF')")
-    public Map<String, Object> reportHealth(
+    public HealthReportResponse reportHealth(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody HealthReportRequest body,
             HttpServletRequest request
     ) {
-        Long allocationId = ((Number) body.get("allocationId")).longValue();
-        int sickQty = body.get("sickQty") != null ? ((Number) body.get("sickQty")).intValue() : 0;
-        int deadQty = body.get("deadQty") != null ? ((Number) body.get("deadQty")).intValue() : 0;
-        String symptoms = String.valueOf(body.getOrDefault("symptoms", "")).trim();
-        return farmService.reportHealth(principal, allocationId, sickQty, deadQty, symptoms, request.getRemoteAddr());
+        return farmService.reportHealth(principal, body, request.getRemoteAddr());
     }
 
     @PostMapping("/health-reports/{id}/resolve")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> resolveHealth(
+    public MessageOnlyResponse resolveHealth(
             @AuthenticationPrincipal UserPrincipal admin,
             @PathVariable Long id,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody ResolveHealthRequest body,
             HttpServletRequest request
     ) {
-        String note = String.valueOf(body.getOrDefault("treatmentNote", "")).trim();
-        long cost = body.get("treatmentCost") != null ? ((Number) body.get("treatmentCost")).longValue() : 0L;
-        return farmService.resolveHealth(admin.userId(), id, note, cost, request.getRemoteAddr());
+        return farmService.resolveHealth(admin.userId(), id, body, request.getRemoteAddr());
     }
 
     @PostMapping("/harvest")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> harvest(
+    public HarvestResponse harvest(
             @AuthenticationPrincipal UserPrincipal admin,
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody HarvestRequest body,
             HttpServletRequest request
     ) {
-        Long allocationId = ((Number) body.get("allocationId")).longValue();
-        int soldQty = ((Number) body.get("soldQty")).intValue();
-        double totalWeightKg = ((Number) body.get("totalWeightKg")).doubleValue();
-        long pricePerKg = ((Number) body.get("pricePerKg")).longValue();
-        String buyer = String.valueOf(body.getOrDefault("buyer", "Thương lái")).trim();
-        return farmService.harvest(
-                admin.userId(), allocationId, soldQty, totalWeightKg, pricePerKg, buyer, request.getRemoteAddr()
-        );
+        return farmService.harvest(admin.userId(), body, request.getRemoteAddr());
     }
 }

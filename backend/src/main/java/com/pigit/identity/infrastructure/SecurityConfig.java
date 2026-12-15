@@ -27,13 +27,16 @@ public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
     private final String allowedOrigins;
+    private final boolean swaggerEnabled;
 
     public SecurityConfig(
             JwtAuthFilter jwtAuthFilter,
-            @Value("${app.cors.allowed-origins}") String allowedOrigins
+            @Value("${app.cors.allowed-origins}") String allowedOrigins,
+            @Value("${springdoc.swagger-ui.enabled:false}") boolean swaggerEnabled
     ) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.allowedOrigins = allowedOrigins;
+        this.swaggerEnabled = swaggerEnabled;
     }
 
     @Bean
@@ -61,11 +64,20 @@ public class SecurityConfig {
                             res.getWriter().write("{\"error\":\"Tài khoản của bạn không có quyền thực hiện thao tác này.\"}");
                         })
                 )
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/login", "/api/auth/logout", "/api/health").permitAll()
-                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .anyRequest().authenticated()
-                )
+                .authorizeHttpRequests(auth -> {
+                        auth.requestMatchers(
+                                "/api/auth/login",
+                                "/api/auth/mfa/verify",
+                                "/api/auth/refresh",
+                                "/api/auth/logout",
+                                "/api/health",
+                                "/actuator/health"
+                        ).permitAll();
+                        if (swaggerEnabled) {
+                            auth.requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll();
+                        }
+                        auth.anyRequest().authenticated();
+                })
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
@@ -76,7 +88,7 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(Arrays.stream(allowedOrigins.split(",")).map(String::trim).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Last-Event-ID"));
         config.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

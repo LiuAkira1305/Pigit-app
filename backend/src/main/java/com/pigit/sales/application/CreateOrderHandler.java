@@ -1,59 +1,55 @@
 package com.pigit.sales.application;
 
 import com.pigit.identity.IdentityApi;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.pigit.sales.domain.Order;
+import com.pigit.sales.domain.PaymentStatus;
+import com.pigit.sales.web.dto.SalesDtos.CreatePhoneOrderRequest;
+import com.pigit.sales.web.dto.SalesDtos.OrderItemRequest;
+import com.pigit.sales.infrastructure.OrderJpaRepository;
+import com.pigit.shared.time.BusinessClock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class CreateOrderHandler {
 
-    private final JdbcTemplate jdbc;
+    private final OrderJpaRepository orderRepo;
     private final IdentityApi identityApi;
+    private final BusinessClock clock;
 
-    public CreateOrderHandler(JdbcTemplate jdbc, IdentityApi identityApi) {
-        this.jdbc = jdbc;
+    public CreateOrderHandler(OrderJpaRepository orderRepo, IdentityApi identityApi, BusinessClock clock) {
+        this.orderRepo = orderRepo;
         this.identityApi = identityApi;
+        this.clock = clock;
     }
 
     @Transactional
-    @SuppressWarnings("unchecked")
-    public Long handle(Long actorUserId, Map<String, Object> body, String ip) {
-        Long customerId = ((Number) body.get("customerId")).longValue();
-        String note = String.valueOf(body.getOrDefault("note", "Đơn giao xe tải từ POS")).trim();
-        List<Map<String, Object>> items = (List<Map<String, Object>>) body.get("items");
-        if (items == null || items.isEmpty()) {
-            throw new IllegalArgumentException("Đơn hàng phải có ít nhất 1 mặt hàng.");
+    public Long handle(Long actorUserId, CreatePhoneOrderRequest req, String ip) {
+        String note = req.note() != null && !req.note().isBlank()
+                ? req.note().trim()
+                : "Đơn giao xe tải từ POS";
+        PaymentStatus paymentStatus = req.paymentStatus() != null ? req.paymentStatus() : PaymentStatus.DEBT;
+
+        List<Order.LineSpec> lines = new ArrayList<>();
+        for (OrderItemRequest item : req.items()) {
+            lines.add(new Order.LineSpec(item.productId(), item.qty(), item.unitPrice()));
         }
 
-        long totalAmount = 0;
-        for (Map<String, Object> item : items) {
-            int qty = ((Number) item.get("qty")).intValue();
-            long unitPrice = ((Number) item.get("unitPrice")).longValue();
-            totalAmount += qty * unitPrice;
-        }
-
-        jdbc.update("""
-                INSERT INTO orders (customer_id, order_source, order_status, payment_status, order_date, total_amount, note, created_by, confirmed_by, confirmed_at)
-                VALUES (?, 'PHONE', 'PENDING', 'DEBT', ?, ?, ?, ?, ?, UTC_TIMESTAMP())
-                """, customerId, LocalDate.now(), totalAmount, note, actorUserId, actorUserId);
-        Long orderId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-
-        for (Map<String, Object> item : items) {
-            Long productId = ((Number) item.get("productId")).longValue();
-            int qty = ((Number) item.get("qty")).intValue();
-            long unitPrice = ((Number) item.get("unitPrice")).longValue();
-            jdbc.update("""
-                    INSERT INTO order_details (order_id, product_id, ordered_qty, unit_price)
-                    VALUES (?, ?, ?, ?)
-                    """, orderId, productId, qty, unitPrice);
-        }
-
-        identityApi.audit(actorUserId, "CREATE_ORDER", "orders", orderId, ip);
-        return orderId;
+        Order order = Order.createPhoneOrder(
+                req.customerId(),
+                paymentStatus,
+                clock.today(),
+                req.expectedReceiveDate(),
+                note,
+                actorUserId,
+                lines,
+                clock.now()
+        );
+        Order saved = orderRepo.save(order);
+        identityApi.audit(actorUserId, "CREATE_ORDER", "orders", saved.getOrderId(), ip);
+        return saved.getOrderId();
     }
 }

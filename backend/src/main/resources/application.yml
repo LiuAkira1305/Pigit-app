@@ -4,14 +4,12 @@ server:
 spring:
   application:
     name: pigit-backend
-  # Dùng profile "local" mặc định để đọc application-local.yml (TiDB Cloud).
-  # Đổi bằng: SPRING_PROFILES_ACTIVE=... hoặc -Dspring-boot.run.profiles=...
   profiles:
-    active: ${SPRING_PROFILES_ACTIVE:local}
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/pigit?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8}
+    url: ${DB_URL:jdbc:mysql://localhost:3307/pigit?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8}
     username: ${DB_USER:root}
-    password: ${DB_PASSWORD:}
+    password: ${DB_PASSWORD:pigit_root}
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
@@ -21,16 +19,66 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
+    # Migrate as privileged user; runtime datasource can be least-privilege pigit_app
+    user: ${FLYWAY_USER:${DB_USER:root}}
+    password: ${FLYWAY_PASSWORD:${DB_PASSWORD:pigit_root}}
+  modulith:
+    events:
+      jdbc:
+        schema-initialization:
+          enabled: false
 
-# JWT Configuration (override via JWT_SECRET env var in production)
+# JWT & Security — require JWT_SECRET / PIGIT_MFA_ENCRYPTION_KEY in prod.
+# Profile `dev` supplies local-only defaults via application-dev.yml (IDE + tests).
 jwt:
-  secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-  expiration: ${JWT_EXPIRATION:86400000}
+  secret: ${JWT_SECRET}
+  expiration: ${JWT_EXPIRATION:900000}
 
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
+# Configurable business & security constants (Architecture 1.9, 1.10)
+pigit:
+  security:
+    access-token-expiration-ms: ${PIGIT_ACCESS_TOKEN_MS:900000}
+    refresh-token-expiration-days: ${PIGIT_REFRESH_TOKEN_DAYS:14}
+    mfa-challenge-expiration-ms: ${PIGIT_MFA_CHALLENGE_MS:300000}
+    # Short-lived HttpOnly cookie for SSE (never put access JWT in query string)
+    sse-stream-ticket-expiration-ms: ${PIGIT_SSE_TICKET_MS:60000}
+    cookie-secure: ${PIGIT_COOKIE_SECURE:false}
+    # 32-byte AES-256 key in Base64 (env PIGIT_MFA_ENCRYPTION_KEY, or application-dev.yml)
+    mfa-encryption-key-base64: ${PIGIT_MFA_ENCRYPTION_KEY}
+    totp-issuer: ${PIGIT_TOTP_ISSUER:Pigit}
+  business:
+    auth:
+      max-failed-login-attempts: ${PIGIT_AUTH_MAX_FAILED_ATTEMPTS:5}
+      lock-duration-minutes: ${PIGIT_AUTH_LOCK_MINUTES:15}
+    warehouse:
+      shelf-life-months: ${PIGIT_WAREHOUSE_SHELF_LIFE_MONTHS:2}
+      near-expiry-alert-days: ${PIGIT_WAREHOUSE_NEAR_EXPIRY_DAYS:30}
+      default-min-stock-alert: ${PIGIT_WAREHOUSE_DEFAULT_MIN_STOCK:50}
+    farm:
+      expected-export-days: ${PIGIT_FARM_EXPECTED_EXPORT_DAYS:120}
+    hr:
+      default-standard-hours-per-day: ${PIGIT_HR_STANDARD_HOURS:8.0}
+      default-overtime-multiplier: ${PIGIT_HR_OVERTIME_MULTIPLIER:1.5}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
 springdoc:
+  api-docs:
+    enabled: ${SWAGGER_API_DOCS_ENABLED:${SWAGGER_ENABLED:true}}
   swagger-ui:
     enabled: ${SWAGGER_ENABLED:true}

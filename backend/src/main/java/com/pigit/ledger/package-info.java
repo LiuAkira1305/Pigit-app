@@ -1,4 +1,4 @@
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = {"identity", "notification", "shared", "reporting"}
+        allowedDependencies = {"identity", "shared", "reporting", "customer"}
 )
 package com.pigit.ledger;
