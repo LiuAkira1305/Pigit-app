@@ -74,63 +74,78 @@ const InventoryAndProductPage = () => {
 
   const loadOverview = useCallback(async () => {
     try {
-      const data = await apiFetch('/inventory/overview');
+      const [data, farmData] = await Promise.all([
+        apiFetch('/inventory/overview'),
+        apiFetch('/farm/overview').catch(() => ({ farms: [] }))
+      ]);
       const mappedProducts = (data.products || []).map((p) => ({
-        id: p.product_id,
-        code: p.product_code,
-        name: p.product_name,
-        category: p.category_name,
-        supplier: p.supplier_name,
+        id: p.productId ?? p.product_id,
+        code: p.productCode ?? p.product_code,
+        name: p.productName ?? p.product_name,
+        category: p.categoryName ?? p.category_name,
+        supplier: p.supplierName ?? p.supplier_name,
         unit: p.unit || 'bao',
-        weightKg: Number(p.unit_weight_kg || 25),
-        importPrice: Number(p.import_price || 0),
-        salePrice: Number(p.sale_price || 0),
-        minStockAlert: Number(p.min_stock_alert || 50),
-        homeStock: Number(p.home_stock || 0),
-        farmStock: Number(p.farm_stock || 0)
+        weightKg: Number(p.unitWeightKg ?? p.unit_weight_kg ?? 25),
+        importPrice: Number(p.importPrice ?? p.import_price ?? 0),
+        salePrice: Number(p.salePrice ?? p.sale_price ?? 0),
+        minStockAlert: Number(p.minStockAlert ?? p.min_stock_alert ?? 50),
+        homeStock: Number(p.homeStock ?? p.home_stock ?? 0),
+        farmStock: Number(p.farmStock ?? p.farm_stock ?? 0)
       }));
 
       // Compute FIFO rank per product+location
       const rankCounters = {};
       const mappedLots = (data.lots || []).map((l) => {
-        const daysLeft = Number(l.days_left ?? 30);
+        const productId = l.productId ?? l.product_id;
+        const destFarmId = l.destinationFarmId ?? l.destination_farm_id;
+        const detailId = l.detailId ?? l.detail_id;
+        const batchId = l.batchId ?? l.batch_id;
+        const daysLeft = Number(l.daysLeft ?? l.days_left ?? 30);
         const status = daysLeft < 0 ? 'EXPIRED' : daysLeft <= 30 ? 'EXPIRING_SOON' : 'GOOD';
-        const key = `${l.product_id}_${l.destination_farm_id || 0}`;
+        const key = `${productId}_${destFarmId || 0}`;
         rankCounters[key] = (rankCounters[key] || 0) + 1;
         return {
-          rawId: l.detail_id,
-          detailId: `LOT-${String(l.detail_id).padStart(4, '0')}`,
-          batchCode: `NK-${String(l.batch_id).padStart(4, '0')}`,
-          productId: l.product_id,
-          productCode: l.product_code,
-          productName: `${l.product_name} (${Number(l.unit_weight_kg || 25)}kg)`,
-          supplier: l.supplier_name,
-          location: l.location_name || 'Kho Cửa hàng',
-          isHome: !l.destination_farm_id,
-          mfgDate: l.manufacture_date || '',
-          expDate: l.expiry_date || '',
+          rawId: detailId,
+          detailId: `LOT-${String(detailId).padStart(4, '0')}`,
+          batchCode: `NK-${String(batchId).padStart(4, '0')}`,
+          productId,
+          productCode: l.productCode ?? l.product_code,
+          productName: `${l.productName ?? l.product_name} (${Number(l.unitWeightKg ?? l.unit_weight_kg ?? 25)}kg)`,
+          supplier: l.supplierName ?? l.supplier_name,
+          location: (l.locationName ?? l.location_name) || 'Kho Cửa hàng',
+          isHome: !destFarmId,
+          mfgDate: (l.manufactureDate ?? l.manufacture_date) || '',
+          expDate: (l.expiryDate ?? l.expiry_date) || '',
           daysLeft,
-          initialQty: Number(l.initial_qty || 0),
-          remainingQty: Number(l.qty_remaining || 0),
-          unitCost: Number(l.unit_cost || 0),
+          initialQty: Number(l.initialQty ?? l.initial_qty ?? 0),
+          remainingQty: Number(l.qtyRemaining ?? l.qty_remaining ?? 0),
+          unitCost: Number(l.unitCost ?? l.unit_cost ?? 0),
           fifoRank: rankCounters[key],
           status
         };
       });
 
+      const farmList = (farmData.farms || []).map((f) => ({
+        farm_id: f.farmId ?? f.farm_id,
+        farmId: f.farmId ?? f.farm_id,
+        farm_name: f.farmName ?? f.farm_name,
+        farmName: f.farmName ?? f.farm_name
+      }));
+
       setProducts(mappedProducts);
       setLots(mappedLots);
       setSuppliers(data.suppliers || []);
-      setFarms(data.farms || []);
+      setFarms(farmList);
 
       if (mappedLots.length > 0) {
         setSelectedLotId((prev) => (prev && mappedLots.some((m) => m.rawId === prev) ? prev : mappedLots[0].rawId));
       }
       if (mappedProducts.length > 0) {
+        const firstSupplierId = (data.suppliers?.[0]?.supplierId ?? data.suppliers?.[0]?.supplier_id) || '';
         setSimProductCode((prev) => prev || mappedProducts[0].code);
         setIntakeForm((prev) => (prev.lines.length > 0 ? prev : {
           ...prev,
-          supplierId: String(data.suppliers?.[0]?.supplier_id || ''),
+          supplierId: String(firstSupplierId),
           lines: [{
             productId: mappedProducts[0].id,
             qty: 50,
@@ -140,8 +155,11 @@ const InventoryAndProductPage = () => {
           }]
         }));
       }
-      if (data.farms?.length > 0) {
-        setTransferForm((prev) => ({ ...prev, farmId: prev.farmId || String(data.farms[0].farm_id) }));
+      if (farmList.length > 0) {
+        setTransferForm((prev) => ({
+          ...prev,
+          farmId: prev.farmId || String(farmList[0].farm_id)
+        }));
       }
     } catch (err) {
       triggerToast(err.message || 'Không tải được dữ liệu kho.');

@@ -41,7 +41,7 @@ function App() {
           <Route
             index
             element={
-              <ProtectedRoute allowedRoles={['ADMIN', 'SENIOR_STAFF', 'COMPANY_STAFF']}>
+              <ProtectedRoute allowedRoles={['ADMIN']}>
                 <DashboardPage />
               </ProtectedRoute>
             }

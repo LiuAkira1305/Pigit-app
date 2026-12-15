@@ -54,19 +54,23 @@ const UserManagementPage = () => {
   const loadUsers = useCallback(async () => {
     try {
       const data = await apiFetch('/users');
-      const mapped = (data || []).map((u) => ({
-        rawId: u.user_id,
-        id: `TK-${String(u.user_id).padStart(3, '0')}`,
-        name: u.full_name,
-        email: u.email || 'Chưa cập nhật email',
-        phone: u.phone,
-        roleCode: u.role_code,
-        roleName: u.role_name,
-        isActive: Boolean(u.is_active),
-        failedAttempts: Number(u.failed_login_attempts || 0),
-        lockedUntil: u.locked_until,
-        lastLogin: u.last_login_at ? String(u.last_login_at).replace('T', ' ').slice(0, 16) : 'Chưa đăng nhập'
-      }));
+      const mapped = (data || []).map((u) => {
+        const userId = u.userId ?? u.user_id;
+        const lastLoginAt = u.lastLoginAt ?? u.last_login_at;
+        return {
+          rawId: userId,
+          id: `TK-${String(userId).padStart(3, '0')}`,
+          name: u.fullName ?? u.full_name,
+          email: u.email || 'Chưa cập nhật email',
+          phone: u.phone,
+          roleCode: u.roleCode ?? u.role_code,
+          roleName: u.roleName ?? u.role_name,
+          isActive: Boolean(u.active ?? u.isActive ?? u.is_active),
+          failedAttempts: Number(u.failedLoginAttempts ?? u.failed_login_attempts ?? 0),
+          lockedUntil: u.lockedUntil ?? u.locked_until,
+          lastLogin: lastLoginAt ? String(lastLoginAt).replace('T', ' ').slice(0, 16) : 'Chưa đăng nhập'
+        };
+      });
       setUsers(mapped);
       setSelectedUserId((prev) => (prev && mapped.some((m) => m.rawId === prev) ? prev : mapped[0]?.rawId || null));
     } catch (err) {
@@ -102,7 +106,11 @@ const UserManagementPage = () => {
   const handleResetPassword = async (userObj) => {
     try {
       const res = await apiFetch(`/users/${userObj.rawId}/reset-password`, { method: 'POST' });
-      showToast(res.message || 'Đã đặt lại mật khẩu!');
+      if (res.temporaryPassword) {
+        showToast(`${res.message || 'Đã đặt mật khẩu tạm.'} Mật khẩu tạm: ${res.temporaryPassword}`);
+      } else {
+        showToast(res.message || 'Đã đặt lại mật khẩu!');
+      }
     } catch (err) {
       showToast(err.message);
     }
@@ -110,6 +118,10 @@ const UserManagementPage = () => {
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
+    if (!newUser.password || newUser.password.length < 8) {
+      showToast('Mật khẩu phải có ít nhất 8 ký tự.');
+      return;
+    }
     try {
       const res = await apiFetch('/users', {
         method: 'POST',
@@ -118,7 +130,7 @@ const UserManagementPage = () => {
           phone: newUser.phone,
           email: newUser.email,
           roleCode: newUser.roleCode,
-          password: newUser.password || '123456'
+          password: newUser.password
         })
       });
       setShowAddModal(false);
@@ -323,7 +335,7 @@ const UserManagementPage = () => {
                     {selectedUser.roleCode === 'ADMIN' ? (
                       <p>Chủ đại lý có toàn quyền duyệt Sổ nháp, chốt bảng lương, lập phiếu điều chỉnh và quản lý tài khoản.</p>
                     ) : selectedUser.roleCode === 'SENIOR_STAFF' ? (
-                      <p>Nhân viên cấp cao quản lý kho, bán hàng và xếp chuyến xe nhưng <strong>không được tự duyệt Sổ nháp</strong>.</p>
+                      <p>Nhân viên cấp cao quản lý kho, bán hàng và xếp chuyến xe nhưng <strong>không được vào Sổ chính</strong> và <strong>không được tự duyệt Sổ nháp</strong>.</p>
                     ) : selectedUser.roleCode === 'FARM_STAFF' ? (
                       <p>Chỉ thao tác tại các trang trại được phân công: đổ cám, báo sức khỏe đàn heo và chấm công cá nhân.</p>
                     ) : selectedUser.roleCode === 'SHIPPER' ? (
@@ -350,7 +362,7 @@ const UserManagementPage = () => {
 
               <div className="pt-5 border-t border-gray-100 flex flex-col gap-2.5 mt-4">
                 <button onClick={() => handleResetPassword(selectedUser)} className="btn-duo-soft w-full py-2.5 text-xs">
-                  <Key size={15} /> Đặt lại mật khẩu mặc định (123456)
+                  <Key size={15} /> Đặt lại mật khẩu tạm (ngẫu nhiên)
                 </button>
                 {selectedUser.roleCode !== 'ADMIN' && (
                   <button
@@ -411,7 +423,9 @@ const UserManagementPage = () => {
                   <label className="block font-bold text-gray-700 mb-1">Mật khẩu ban đầu</label>
                   <input
                     type="password"
-                    placeholder="Mặc định: 123456"
+                    required
+                    minLength={8}
+                    placeholder="Tối thiểu 8 ký tự"
                     value={newUser.password}
                     onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border-2 border-gray-200 focus:outline-none focus:border-[#22C55E]"

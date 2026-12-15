@@ -12,7 +12,6 @@ import {
     KeyRound,
     Mail,
     Phone,
-    MapPin,
     BadgeCheck,
     Save,
     Copy,
@@ -27,24 +26,24 @@ const SettingsPage = () => {
     const [activeTab, setActiveTab] = useState('profile');
 
     const [user, setUser] = useState({
-        id: 'PIGIT-001',
-        email: 'admin@pigit.vn',
-        name: 'Nguyễn Văn Phúc',
-        phone: '0905 123 456',
-        address: 'Hòa Phong, Hòa Vang, TP. Đà Nẵng',
-        role: 'Chủ đại lý',
+        id: '',
+        email: '',
+        name: '',
+        phone: '',
+        role: '',
         avatarText: 'P',
         avatarBg: '#0B4E3A',
         avatarColor: '#ffffff',
         avatarImage: '',
-        createdAt: '15/01/2026',
-        lastLogin: 'Hôm nay, 20:44'
+        mfaEnabled: false,
+        lastLogin: 'Đang hoạt động'
     });
+    const [profileLoading, setProfileLoading] = useState(true);
+    const [profileError, setProfileError] = useState('');
 
-    const [name, setName] = useState('Nguyễn Văn Phúc');
-    const [email, setEmail] = useState('admin@pigit.vn');
-    const [phone, setPhone] = useState('0905 123 456');
-    const [address, setAddress] = useState('Hòa Phong, Hòa Vang, TP. Đà Nẵng');
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [phone, setPhone] = useState('');
     const [avatarText, setAvatarText] = useState('P');
     const [avatarBg, setAvatarBg] = useState('#0B4E3A');
     const [avatarImage, setAvatarImage] = useState('');
@@ -75,30 +74,36 @@ const SettingsPage = () => {
         const applyUser = (parsed) => {
             if (!parsed) return;
             const merged = {
-                id: parsed.id || (parsed.userId ? `PIGIT-${String(parsed.userId).padStart(3, '0')}` : 'PIGIT-001'),
+                id: parsed.id || (parsed.userId ? `PIGIT-${String(parsed.userId).padStart(3, '0')}` : ''),
                 email: parsed.email || '',
-                name: parsed.name || 'Thành viên Pigit',
+                name: parsed.name || '',
                 phone: parsed.phone || '',
-                address: parsed.address || 'Hòa Phong, Hòa Vang, TP. Đà Nẵng',
-                role: parsed.role || 'Thành viên',
+                role: parsed.role || '',
                 avatarText: parsed.avatarText || (parsed.name ? parsed.name.charAt(0).toUpperCase() : 'P'),
                 avatarBg: parsed.avatarBg || '#0B4E3A',
                 avatarColor: parsed.avatarColor || '#ffffff',
                 avatarImage: parsed.avatarImage || '',
-                createdAt: parsed.createdAt || '2026',
+                mfaEnabled: Boolean(parsed.mfaEnabled),
                 lastLogin: 'Đang hoạt động'
             };
             setUser(merged);
             setName(merged.name);
             setEmail(merged.email);
             setPhone(merged.phone);
-            setAddress(merged.address);
             setAvatarText(merged.avatarText);
             setAvatarBg(merged.avatarBg);
             setAvatarImage(merged.avatarImage);
         };
         applyUser(stored);
-        apiFetch('/auth/me').then((me) => applyUser({ ...stored, ...me })).catch(() => {});
+        setProfileLoading(true);
+        apiFetch('/auth/me')
+            .then((me) => {
+                applyUser({ ...stored, ...me });
+                setAuthSession(getToken(), { ...stored, ...me });
+                setProfileError('');
+            })
+            .catch((err) => setProfileError(err.message || 'Không tải được hồ sơ từ máy chủ.'))
+            .finally(() => setProfileLoading(false));
     }, []);
 
     const handleImageUpload = (e) => {
@@ -114,8 +119,9 @@ const SettingsPage = () => {
 
     const handleSaveProfile = async (e) => {
         e.preventDefault();
+        setProfileError('');
         try {
-            await apiFetch('/auth/profile', {
+            const res = await apiFetch('/auth/profile', {
                 method: 'PUT',
                 body: JSON.stringify({ name, email })
             });
@@ -123,20 +129,21 @@ const SettingsPage = () => {
             const updated = {
                 ...stored,
                 ...user,
-                name,
-                email,
-                phone,
-                address,
+                name: res.name || name,
+                email: res.email || email,
+                phone: stored.phone || user.phone,
                 avatarText: avatarText || name.charAt(0).toUpperCase(),
                 avatarBg,
                 avatarImage
             };
             setUser(updated);
+            setName(updated.name);
+            setEmail(updated.email);
             setAuthSession(getToken(), updated);
             setSaveSuccess(true);
             setTimeout(() => setSaveSuccess(false), 3000);
         } catch (err) {
-            setPasswordError(err.message);
+            setProfileError(err.message || 'Không lưu được hồ sơ.');
         }
     };
 
@@ -306,6 +313,15 @@ const SettingsPage = () => {
                     </div>
 
                     <form onSubmit={handleSaveProfile} className="mt-6 flex flex-col gap-6">
+                        {profileLoading && (
+                            <p className="text-xs text-gray-500 font-medium">Đang tải hồ sơ từ máy chủ…</p>
+                        )}
+                        {profileError && (
+                            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                                <AlertCircle size={16} className="shrink-0" />
+                                <span>{profileError}</span>
+                            </div>
+                        )}
                         <div className="bg-[#F6FBF8] border border-[#DFEDE4] rounded-3xl p-5">
                             <label className="text-xs font-extrabold text-gray-800 block mb-3">
                                 Ảnh hoặc màu nền đại diện
@@ -405,28 +421,15 @@ const SettingsPage = () => {
                                 </div>
                             </div>
 
-                            <div>
-                                <label className="text-xs font-bold text-gray-700 block mb-1.5">Số điện thoại</label>
+                            <div className="md:col-span-2">
+                                <label className="text-xs font-bold text-gray-700 block mb-1.5">Số điện thoại (do ADMIN cấp, không đổi tại đây)</label>
                                 <div className="relative">
                                     <Phone size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
                                     <input
                                         type="text"
                                         value={phone}
-                                        onChange={(e) => setPhone(e.target.value)}
-                                        className="w-full border-2 border-gray-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-gray-800 outline-none focus:border-[#22C55E]"
-                                    />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className="text-xs font-bold text-gray-700 block mb-1.5">Địa chỉ cửa hàng / trang trại</label>
-                                <div className="relative">
-                                    <MapPin size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                                    <input
-                                        type="text"
-                                        value={address}
-                                        onChange={(e) => setAddress(e.target.value)}
-                                        className="w-full border-2 border-gray-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-gray-800 outline-none focus:border-[#22C55E]"
+                                        readOnly
+                                        className="w-full border-2 border-gray-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-gray-600 bg-gray-50 outline-none"
                                     />
                                 </div>
                             </div>
@@ -629,15 +632,19 @@ const SettingsPage = () => {
                                     <span className="font-extrabold text-[#15803D] text-sm">{user.role}</span>
                                 </div>
                                 <div className="p-3.5 rounded-2xl bg-[#F6FBF8] border border-[#DFEDE4]">
-                                    <span className="text-gray-500 block mb-1">Ngày tham gia</span>
-                                    <span className="font-extrabold text-gray-900 text-sm">{user.createdAt}</span>
+                                    <span className="text-gray-500 block mb-1">Xác thực 2 lớp (MFA)</span>
+                                    <span className={`font-extrabold text-sm ${user.mfaEnabled ? 'text-[#15803D]' : 'text-amber-700'}`}>
+                                        {user.mfaEnabled ? 'Đã bật' : 'Chưa bật / không bắt buộc'}
+                                    </span>
                                 </div>
                             </div>
                         </div>
 
                         <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
-                            <span>Mở gần nhất: {user.lastLogin}</span>
-                            <span className="text-[#15803D] font-bold">Đã bật bảo vệ 2 lớp</span>
+                            <span>Trạng thái phiên: {user.lastLogin}</span>
+                            <span className={`font-bold ${user.mfaEnabled ? 'text-[#15803D]' : 'text-gray-500'}`}>
+                                {user.mfaEnabled ? 'Đã bật bảo vệ 2 lớp' : 'MFA theo vai trò ADMIN'}
+                            </span>
                         </div>
                     </div>
                 </div>

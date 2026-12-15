@@ -262,7 +262,7 @@ const DashboardPage = () => {
                     <button onClick={loadData} className="text-xs font-bold text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer">
                         <RefreshCw size={13} /> Làm mới
                     </button>
-                    {(isAdmin || currentUser?.roleCode === 'SENIOR_STAFF') && (
+                    {isAdmin && (
                         <button onClick={openAuditLogs} className="text-xs font-extrabold text-[#0B4E3A] hover:underline whitespace-nowrap cursor-pointer">
                             Xem lịch sử duyệt
                         </button>

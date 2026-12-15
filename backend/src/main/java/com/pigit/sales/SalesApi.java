@@ -1,20 +1,25 @@
 package com.pigit.sales;
 
+import java.util.List;
 import java.util.Map;
 
 public interface SalesApi {
 
     Long createPhoneOrder(Long actorUserId, Map<String, Object> body, String ip);
 
-    void recordDelivered(Long orderId, Long actorUserId);
+    OrderSnapshot recordDelivered(Long orderId);
 
     void markDelivering(Long orderId);
 
-    void markMismatch(Long orderId, int deliveredQty, String note);
+    OrderSnapshot markMismatch(Long orderId, Map<Long, Integer> deliveredByProductId, String note);
 
     void markFailed(Long orderId);
 
-    void finalizeMismatchDelivery(Long orderId);
+    OrderSnapshot finalizeMismatchDelivery(Long orderId);
 
     OrderSnapshot getOrder(Long orderId);
+
+    List<OrderSnapshot> listOrdersByStatuses(List<String> statuses);
+
+    List<OrderSnapshot> listOrdersForCustomer(Long customerId);
 }

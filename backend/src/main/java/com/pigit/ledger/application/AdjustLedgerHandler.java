@@ -1,32 +1,40 @@
 package com.pigit.ledger.application;
 
 import com.pigit.identity.IdentityApi;
-import com.pigit.ledger.infrastructure.LedgerAuditLogRepository;
-import com.pigit.ledger.infrastructure.MainLedgerRepository;
+import com.pigit.ledger.domain.LedgerAuditAction;
+import com.pigit.ledger.domain.LedgerAuditLog;
+import com.pigit.ledger.domain.TransactionType;
+import com.pigit.ledger.infrastructure.LedgerAuditLogJpaRepository;
+import com.pigit.ledger.infrastructure.MainLedgerReadRepository;
+import com.pigit.shared.exception.BusinessException;
+import com.pigit.shared.time.BusinessClock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
+import java.time.Instant;
 import java.util.Map;
 
 @Service
 public class AdjustLedgerHandler {
 
-    private final MainLedgerRepository mainLedgerRepository;
+    private final MainLedgerReadRepository mainLedgerReadRepository;
     private final LedgerPostingService ledgerPostingService;
-    private final LedgerAuditLogRepository auditLogRepository;
+    private final LedgerAuditLogJpaRepository auditLogRepository;
     private final IdentityApi identityApi;
+    private final BusinessClock clock;
 
     public AdjustLedgerHandler(
-            MainLedgerRepository mainLedgerRepository,
+            MainLedgerReadRepository mainLedgerReadRepository,
             LedgerPostingService ledgerPostingService,
-            LedgerAuditLogRepository auditLogRepository,
-            IdentityApi identityApi
+            LedgerAuditLogJpaRepository auditLogRepository,
+            IdentityApi identityApi,
+            BusinessClock clock
     ) {
-        this.mainLedgerRepository = mainLedgerRepository;
+        this.mainLedgerReadRepository = mainLedgerReadRepository;
         this.ledgerPostingService = ledgerPostingService;
         this.auditLogRepository = auditLogRepository;
         this.identityApi = identityApi;
+        this.clock = clock;
     }
 
     @Transactional
@@ -34,20 +42,30 @@ public class AdjustLedgerHandler {
         if (signedAmount == 0) {
             throw new IllegalArgumentException("Số tiền điều chỉnh phải khác 0.");
         }
-        List<Map<String, Object>> orig = mainLedgerRepository.findById(targetLedgerId);
-        if (orig.isEmpty()) {
-            throw new IllegalArgumentException("Không tìm thấy bút toán gốc #" + targetLedgerId);
-        }
-        Long customerId = ((Number) orig.get(0).get("customer_id")).longValue();
-        Long origAmount = ((Number) orig.get(0).get("amount")).longValue();
-        String txType = signedAmount > 0 ? "DEBT" : "PAYMENT";
+        Map<String, Object> orig = mainLedgerReadRepository.findSummaryById(targetLedgerId)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy bút toán gốc #" + targetLedgerId));
+
+        Long customerId = ((Number) orig.get("customer_id")).longValue();
+        Long origAmount = ((Number) orig.get("amount")).longValue();
+        TransactionType txType = signedAmount > 0 ? TransactionType.DEBT : TransactionType.PAYMENT;
         long absAmount = Math.abs(signedAmount);
 
         Long newLedgerId = ledgerPostingService.postAdminAdjustment(
                 customerId, txType, absAmount, targetLedgerId, note, adminId
         );
-        auditLogRepository.logLedgerAction(newLedgerId, adminId, "LEDGER_ADJUSTMENT", origAmount, absAmount, note);
-        identityApi.audit(adminId, "LEDGER_ADJUSTMENT", "main_ledgers", newLedgerId, ip);
+        Instant now = clock.now();
+        auditLogRepository.save(LedgerAuditLog.forLedgerAction(
+                newLedgerId, adminId, LedgerAuditAction.LEDGER_ADJUSTMENT, origAmount, absAmount, note, now
+        ));
+        identityApi.audit(
+                adminId,
+                "LEDGER_ADJUSTMENT",
+                "main_ledgers",
+                newLedgerId,
+                Map.of("adjustsLedgerId", targetLedgerId, "originalAmount", origAmount),
+                Map.of("transactionType", txType.name(), "amount", absAmount),
+                ip
+        );
         return newLedgerId;
     }
 }

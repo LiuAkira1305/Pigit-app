@@ -1,4 +1,4 @@
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = {"identity", "shared", "notification"}
+        allowedDependencies = {"identity", "shared", "reporting"}
 )
 package com.pigit.customer;

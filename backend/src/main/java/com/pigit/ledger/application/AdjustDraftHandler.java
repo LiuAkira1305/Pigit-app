@@ -1,49 +1,80 @@
 package com.pigit.ledger.application;
 
 import com.pigit.identity.IdentityApi;
-import com.pigit.ledger.domain.DraftStatus;
-import com.pigit.ledger.infrastructure.DraftLedgerRepository;
-import com.pigit.ledger.infrastructure.LedgerAuditLogRepository;
+import com.pigit.ledger.domain.DraftEntry;
+import com.pigit.ledger.domain.LedgerAuditAction;
+import com.pigit.ledger.domain.LedgerAuditLog;
+import com.pigit.ledger.infrastructure.DraftLedgerJpaRepository;
+import com.pigit.ledger.infrastructure.LedgerAuditLogJpaRepository;
+import com.pigit.shared.exception.BusinessException;
+import com.pigit.shared.exception.ErrorCode;
+import com.pigit.shared.time.BusinessClock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Map;
 
 @Service
 public class AdjustDraftHandler {
 
-    private final DraftLedgerRepository draftLedgerRepository;
+    private final DraftLedgerJpaRepository draftRepository;
     private final LedgerPostingService ledgerPostingService;
-    private final LedgerAuditLogRepository auditLogRepository;
+    private final LedgerAuditLogJpaRepository auditLogRepository;
     private final IdentityApi identityApi;
+    private final BusinessClock clock;
 
     public AdjustDraftHandler(
-            DraftLedgerRepository draftLedgerRepository,
+            DraftLedgerJpaRepository draftRepository,
             LedgerPostingService ledgerPostingService,
-            LedgerAuditLogRepository auditLogRepository,
-            IdentityApi identityApi
+            LedgerAuditLogJpaRepository auditLogRepository,
+            IdentityApi identityApi,
+            BusinessClock clock
     ) {
-        this.draftLedgerRepository = draftLedgerRepository;
+        this.draftRepository = draftRepository;
         this.ledgerPostingService = ledgerPostingService;
         this.auditLogRepository = auditLogRepository;
         this.identityApi = identityApi;
+        this.clock = clock;
     }
 
     @Transactional
     public Long handle(Long adminId, long draftId, long newAmount, String adjustNote, String ip) {
-        if (newAmount <= 0) {
-            throw new IllegalArgumentException("Số tiền chốt sổ phải lớn hơn 0.");
+        DraftEntry draft = draftRepository.findByIdForUpdate(draftId)
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy phiếu nháp #" + draftId));
+        if (draft.isCounterSale()) {
+            throw BusinessException.conflict(ErrorCode.CONFLICT,
+                    "Không thể chỉnh tiền phiếu bán tại quầy. Hãy duyệt hoặc hủy phiếu.");
         }
-        Map<String, Object> draft = draftLedgerRepository.requirePending(draftId);
-        Long customerId = ((Number) draft.get("customer_id")).longValue();
-        String txType = (String) draft.get("transaction_type");
-        Long oldAmount = ((Number) draft.get("amount")).longValue();
 
-        draftLedgerRepository.markProcessed(draftId, DraftStatus.ADJUSTED, adminId, null);
-        String combinedNote = (draft.get("note") != null ? draft.get("note") + " · " : "") + "Chỉnh lại: " + adjustNote;
-        Long ledgerId = ledgerPostingService.postDraftApproved(customerId, txType, newAmount, draftId, combinedNote, adminId);
-        auditLogRepository.logDraftAction(draftId, ledgerId, adminId, "ADJUST", oldAmount, newAmount, adjustNote);
-        identityApi.audit(adminId, "ADJUST_DRAFT", "draft_ledgers", draftId, ip);
+        Instant now = clock.now();
+        long oldAmount = draft.getAmount();
+        draft.adjust(adminId, newAmount, now);
+        draftRepository.save(draft);
+
+        String combinedNote = (draft.getNote() != null && !draft.getNote().isBlank() ? draft.getNote() + " · " : "")
+                + "Chỉnh lại: " + adjustNote;
+        Long ledgerId = ledgerPostingService.postDraftApproved(
+                draft.getCustomerId(),
+                draft.getTransactionType(),
+                newAmount,
+                draftId,
+                combinedNote,
+                adminId
+        );
+        auditLogRepository.save(LedgerAuditLog.forDraftAction(
+                draftId, ledgerId, adminId, LedgerAuditAction.ADJUST,
+                oldAmount, newAmount, adjustNote, now
+        ));
+        identityApi.audit(
+                adminId,
+                "ADJUST_DRAFT",
+                "draft_ledgers",
+                draftId,
+                Map.of("amount", oldAmount),
+                Map.of("amount", newAmount, "ledgerId", ledgerId),
+                ip
+        );
         return ledgerId;
     }
 }

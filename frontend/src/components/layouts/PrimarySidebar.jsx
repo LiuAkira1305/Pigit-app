@@ -18,16 +18,24 @@ const PrimarySidebar = () => {
     const isSettingsPage = p === '/admin/settings';
     const isLedgerPage = !isMenuPage && !isFarmPage && !isUserPage && !isDeliveryPage && !isPortalPage && !isSettingsPage;
 
+    // Sổ chính (/admin) chỉ ADMIN; nhân viên vào module sổ sách qua POS / nháp
+    const ledgerHome = canAccessPath(role, '/admin') ? '/admin' : '/admin/pos';
+
     const allNav = [
         { name: 'Tổng quan', path: '/admin/menu', icon: LayoutGrid, active: isMenuPage },
-        { name: 'Sổ sách', path: '/admin', icon: BookOpen, active: isLedgerPage },
+        { name: 'Sổ sách', path: ledgerHome, icon: BookOpen, active: isLedgerPage },
         { name: 'Trang trại', path: '/admin/farm', icon: Warehouse, active: isFarmPage },
         { name: 'Nhân sự', path: '/admin/hr', icon: Users, active: isUserPage },
         { name: 'Giao hàng', path: '/admin/delivery', icon: Truck, active: isDeliveryPage },
         { name: 'Cổng KH', path: '/admin/portal', icon: HeartHandshake, active: isPortalPage },
     ];
 
-    const mainNav = allNav.filter((item) => canAccessPath(role, item.path));
+    const mainNav = allNav.filter((item) => {
+        if (item.name === 'Sổ sách') {
+            return canAccessPath(role, '/admin') || canAccessPath(role, '/admin/pos') || canAccessPath(role, '/admin/drafts');
+        }
+        return canAccessPath(role, item.path);
+    });
 
     const handleLogout = async () => {
         try {

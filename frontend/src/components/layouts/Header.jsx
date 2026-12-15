@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { Search, Calendar, Bell, CheckCheck, Menu, ChevronRight } from 'lucide-react';
 import AnimatedIcon from '../common/AnimatedIcon';
-import { apiFetch, getCurrentUser } from '../../services/api';
+import { apiFetch, getCurrentUser, openNotificationEventSource } from '../../services/api';
 
 const NOTIF_META = {
     PIG_SICK: { badge: 'Sức khỏe trại', icon: 'siren', color: 'bg-rose-100 text-rose-700', path: '/admin/farm-ops?tab=QUARANTINE' },
@@ -12,10 +12,14 @@ const NOTIF_META = {
     LOW_STOCK: { badge: 'Nhập hàng', icon: 'package', color: 'bg-sky-100 text-sky-800', path: '/admin/inventory' },
 };
 
+const notifId = (n) => n.notificationId ?? n.notification_id;
+const notifIsRead = (n) => Boolean(n.isRead ?? n.is_read);
+
 const Header = ({ searchQuery, onSearchChange, onToggleMenu }) => {
     const location = useLocation();
     const navigate = useNavigate();
     const path = location.pathname;
+    const sseRef = useRef(null);
 
     const [notifOpen, setNotifOpen] = useState(false);
     const [notifications, setNotifications] = useState([]);
@@ -38,26 +42,67 @@ const Header = ({ searchQuery, onSearchChange, onToggleMenu }) => {
         refreshUser();
         loadNotifications();
         window.addEventListener('storage', refreshUser);
-        return () => window.removeEventListener('storage', refreshUser);
+
+        let cancelled = false;
+        (async () => {
+            try {
+                const es = await openNotificationEventSource();
+                if (cancelled) {
+                    es.close();
+                    return;
+                }
+                sseRef.current = es;
+                es.onmessage = () => {
+                    loadNotifications();
+                };
+                es.addEventListener('notification', () => {
+                    loadNotifications();
+                });
+                es.onerror = () => {
+                    // Fall back to polling; EventSource will retry itself
+                };
+            } catch {
+                // SSE optional — polling below covers it
+            }
+        })();
+
+        const poll = setInterval(loadNotifications, 60_000);
+
+        return () => {
+            cancelled = true;
+            window.removeEventListener('storage', refreshUser);
+            clearInterval(poll);
+            if (sseRef.current) {
+                sseRef.current.close();
+                sseRef.current = null;
+            }
+        };
     }, [location.pathname]);
 
-    const unreadCount = notifications.filter((n) => !n.is_read).length;
+    const unreadCount = notifications.filter((n) => !notifIsRead(n)).length;
 
     const markAllAsRead = async () => {
         try {
             await apiFetch('/notifications/read-all', { method: 'POST' });
-            setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+            setNotifications((prev) =>
+                prev.map((n) => ({ ...n, isRead: true, is_read: true }))
+            );
         } catch {
             // ignore
         }
     };
 
     const handleNotificationClick = async (notif) => {
+        const id = notifId(notif);
         try {
-            await apiFetch(`/notifications/${notif.notification_id}/read`, { method: 'PATCH' });
-            setNotifications((prev) =>
-                prev.map((n) => (n.notification_id === notif.notification_id ? { ...n, is_read: true } : n))
-            );
+            if (id != null) {
+                await apiFetch(`/notifications/${id}/read`, { method: 'PATCH' });
+                setNotifications((prev) =>
+                    prev.map((n) =>
+                        notifId(n) === id ? { ...n, isRead: true, is_read: true } : n
+                    )
+                );
+            }
         } catch {
             // ignore
         }
@@ -70,7 +115,7 @@ const Header = ({ searchQuery, onSearchChange, onToggleMenu }) => {
         if (path === '/admin/pos') return { group: 'Sổ sách & Kho cám', sub: 'Bán hàng & Ghi nợ', title: 'Lập Đơn Bán Cám & Ghi Nợ', icon: 'package', placeholder: 'Tìm tên khách hàng, mã cám...' };
         if (path === '/admin/drafts') return { group: 'Sổ sách & Kho cám', sub: 'Sổ nháp chờ duyệt', title: 'Duyệt Phiếu Sổ Nháp', icon: 'ledger', placeholder: 'Tìm mã phiếu nháp, tên khách...' };
         if (path === '/admin/debt') return { group: 'Sổ sách & Kho cám', sub: 'Công nợ & Báo cáo', title: 'Theo Dõi Công Nợ & Doanh Thu', icon: 'chart', placeholder: 'Tìm khách hàng đang nợ...' };
-        if (path === '/admin/customers') return { group: 'Sổ sách & Kho cám', sub: 'Khách hàng', title: 'Danh Bạ Khách Hàng & Hạn Mức Nợ', icon: 'heart', placeholder: 'Tìm tên hộ nuôi, số điện thoại...' };
+        if (path === '/admin/customers') return { group: 'Sổ sách & Kho cám', sub: 'Khách hàng', title: 'Danh Bạ Khách Hàng', icon: 'heart', placeholder: 'Tìm tên hộ nuôi, số điện thoại...' };
         if (path === '/admin/inventory') return { group: 'Sổ sách & Kho cám', sub: 'Kho cám & Bảng giá', title: 'Quản Lý Kho Cám & Giá Bán', icon: 'package', placeholder: 'Tìm lô hàng, tên cám...' };
         if (path === '/admin/farm') return { group: 'Trang trại Pigit', sub: 'Sơ đồ chuồng nuôi', title: 'Sơ Đồ Khu Chuồng Nuôi', icon: 'pig', placeholder: 'Tìm ô chuồng...' };
         if (path === '/admin/farm-ops') return { group: 'Trang trại Pigit', sub: 'Chăm sóc & Xuất bán', title: 'Nhật Ký Đàn Heo & Tăng Trọng', icon: 'seedling', placeholder: 'Tìm lứa heo, ô chuồng...' };
@@ -171,13 +216,15 @@ const Header = ({ searchQuery, onSearchChange, onToggleMenu }) => {
                                 ) : (
                                     notifications.map((n) => {
                                         const info = NOTIF_META[n.type] || { badge: 'Hệ thống', icon: 'bell', color: 'bg-gray-100 text-gray-700' };
+                                        const id = notifId(n);
+                                        const read = notifIsRead(n);
                                         return (
                                             <button
-                                                key={n.notification_id}
+                                                key={id}
                                                 type="button"
                                                 onClick={() => handleNotificationClick(n)}
                                                 className={`w-full text-left p-3 rounded-2xl transition-all flex items-start gap-3 cursor-pointer ${
-                                                    n.is_read ? 'opacity-70 hover:bg-gray-50' : 'bg-[#F1F9F4] hover:bg-[#E4F4EA] border border-[#CFE7D8]'
+                                                    read ? 'opacity-70 hover:bg-gray-50' : 'bg-[#F1F9F4] hover:bg-[#E4F4EA] border border-[#CFE7D8]'
                                                 }`}
                                             >
                                                 <AnimatedIcon name={info.icon} size={22} className="mt-0.5" />

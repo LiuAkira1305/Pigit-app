@@ -1,71 +1,98 @@
 package com.pigit.ledger.application;
 
 import com.pigit.ledger.LedgerEntryPosted;
-import com.pigit.ledger.infrastructure.MainLedgerRepository;
+import com.pigit.ledger.domain.LedgerEntry;
+import com.pigit.ledger.domain.TransactionType;
+import com.pigit.ledger.infrastructure.MainLedgerWriteRepository;
+import com.pigit.shared.time.BusinessClock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDate;
-
 /**
- * Sole writer for {@code main_ledgers} rows in the ledger module.
+ * Sole writer for {@code main_ledgers} rows in the entire application (Constraint C1).
+ * Verified at build time by {@code LedgerPostingArchTest}.
  */
 @Service
 public class LedgerPostingService {
 
-    private final MainLedgerRepository mainLedgerRepository;
+    private final MainLedgerWriteRepository mainLedgerWriteRepository;
     private final ApplicationEventPublisher events;
+    private final BusinessClock clock;
 
-    public LedgerPostingService(MainLedgerRepository mainLedgerRepository, ApplicationEventPublisher events) {
-        this.mainLedgerRepository = mainLedgerRepository;
+    public LedgerPostingService(
+            MainLedgerWriteRepository mainLedgerWriteRepository,
+            ApplicationEventPublisher events,
+            BusinessClock clock
+    ) {
+        this.mainLedgerWriteRepository = mainLedgerWriteRepository;
         this.events = events;
+        this.clock = clock;
     }
 
     public Long postDeliveryDebt(Long customerId, Long orderId, long amount, String note) {
-        return publish(customerId, "DEBT", amount, "DELIVERY_SUCCESS", null, orderId, null, note, null, LocalDate.now());
+        LedgerEntry entry = LedgerEntry.fromDeliverySuccess(
+                customerId, orderId, amount, note, clock.today(), clock.now()
+        );
+        return saveAndPublish(entry);
     }
 
     public Long postDeliveryMismatchManual(Long customerId, Long orderId, long amount, String note, Long adminId) {
-        return publish(customerId, "DEBT", amount, "DELIVERY_MISMATCH_MANUAL", null, orderId, null, note, adminId, LocalDate.now());
+        LedgerEntry entry = LedgerEntry.fromDeliveryMismatchManual(
+                customerId, orderId, amount, note, adminId, clock.today(), clock.now()
+        );
+        return saveAndPublish(entry);
     }
 
-    public Long postDraftApproved(Long customerId, String transactionType, long amount, Long draftId, String note, Long adminId) {
-        return publish(customerId, transactionType, amount, "DRAFT_APPROVED", draftId, null, null, note, adminId, LocalDate.now());
+    public Long postDraftApproved(
+            Long customerId,
+            TransactionType transactionType,
+            long amount,
+            Long draftId,
+            String note,
+            Long adminId
+    ) {
+        LedgerEntry entry = LedgerEntry.fromDraftApproved(
+                customerId, transactionType, amount, draftId, note, adminId, clock.today(), clock.now()
+        );
+        return saveAndPublish(entry);
     }
 
     public Long postAdminAdjustment(
             Long customerId,
-            String transactionType,
+            TransactionType transactionType,
             long amount,
             Long adjustsLedgerId,
             String note,
             Long adminId
     ) {
-        return publish(customerId, transactionType, amount, "ADMIN_ADJUSTMENT", null, null, adjustsLedgerId, note, adminId,
-                LocalDate.now());
+        LedgerEntry entry = LedgerEntry.fromAdminAdjustment(
+                customerId, transactionType, amount, adjustsLedgerId, note, adminId, clock.today(), clock.now()
+        );
+        return saveAndPublish(entry);
     }
 
     public Long postAdminDirectPayment(Long customerId, long amount, String note, Long adminId) {
-        return publish(customerId, "PAYMENT", amount, "ADMIN_DIRECT", null, null, null, note, adminId, LocalDate.now());
+        LedgerEntry entry = LedgerEntry.fromAdminDirect(
+                customerId, TransactionType.PAYMENT, amount, note, adminId, clock.today(), clock.now()
+        );
+        return saveAndPublish(entry);
     }
 
-    private Long publish(
-            Long customerId,
-            String transactionType,
-            long amount,
-            String sourceType,
-            Long draftId,
-            Long orderId,
-            Long adjustsLedgerId,
-            String note,
-            Long createdBy,
-            LocalDate transactionDate
-    ) {
-        Long ledgerId = mainLedgerRepository.insert(
-                customerId, transactionType, amount, sourceType, draftId, orderId, adjustsLedgerId, note, createdBy,
-                transactionDate
+    public Long postAdminDirectDebt(Long customerId, long amount, String note, Long adminId) {
+        LedgerEntry entry = LedgerEntry.fromAdminDirect(
+                customerId, TransactionType.DEBT, amount, note, adminId, clock.today(), clock.now()
         );
-        events.publishEvent(new LedgerEntryPosted(customerId, ledgerId, amount, sourceType));
-        return ledgerId;
+        return saveAndPublish(entry);
+    }
+
+    private Long saveAndPublish(LedgerEntry entry) {
+        LedgerEntry saved = mainLedgerWriteRepository.saveAndFlush(entry);
+        events.publishEvent(new LedgerEntryPosted(
+                saved.getCustomerId(),
+                saved.getLedgerId(),
+                saved.getAmount(),
+                saved.getSourceType().name()
+        ));
+        return saved.getLedgerId();
     }
 }

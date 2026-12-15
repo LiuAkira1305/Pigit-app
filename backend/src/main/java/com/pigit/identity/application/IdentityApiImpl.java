@@ -1,21 +1,25 @@
 package com.pigit.identity.application;
 
 import com.pigit.identity.IdentityApi;
+import com.pigit.identity.domain.User;
 import com.pigit.identity.infrastructure.SecurityAuditService;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.pigit.identity.infrastructure.UserRepository;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
 public class IdentityApiImpl implements IdentityApi {
 
-    private final JdbcTemplate jdbc;
+    private final UserRepository userRepository;
     private final SecurityAuditService securityAuditService;
 
-    public IdentityApiImpl(JdbcTemplate jdbc, SecurityAuditService securityAuditService) {
-        this.jdbc = jdbc;
+    public IdentityApiImpl(UserRepository userRepository, SecurityAuditService securityAuditService) {
+        this.userRepository = userRepository;
         this.securityAuditService = securityAuditService;
     }
 
@@ -25,29 +29,31 @@ public class IdentityApiImpl implements IdentityApi {
     }
 
     @Override
+    public void audit(
+            Long userId,
+            String action,
+            String table,
+            Long recordId,
+            Object oldValues,
+            Object newValues,
+            String ip
+    ) {
+        securityAuditService.log(userId, action, table, recordId, oldValues, newValues, ip);
+    }
+
+    @Override
     public boolean isShipper(Long userId) {
         if (userId == null) {
             return false;
         }
-        Integer count = jdbc.queryForObject(
-                """
-                SELECT COUNT(*) FROM users u
-                JOIN roles r ON r.role_id = u.role_id
-                WHERE u.user_id = ? AND r.role_code = 'SHIPPER' AND u.is_active = TRUE
-                """,
-                Integer.class,
-                userId
-        );
-        return count != null && count > 0;
+        return userRepository.findById(userId)
+                .map(u -> u.isActive() && "SHIPPER".equals(u.getRole().getRoleCode()))
+                .orElse(false);
     }
 
     @Override
     public boolean userExists(Long userId) {
-        if (userId == null) {
-            return false;
-        }
-        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE user_id = ?", Integer.class, userId);
-        return count != null && count > 0;
+        return userId != null && userRepository.existsById(userId);
     }
 
     @Override
@@ -55,23 +61,50 @@ public class IdentityApiImpl implements IdentityApi {
         if (id == null) {
             return Optional.empty();
         }
-        List<IdentityApi.UserView> rows = jdbc.query(
-                """
-                SELECT u.user_id, u.full_name, u.phone, u.email, r.role_code, r.role_name, u.is_active
-                FROM users u JOIN roles r ON r.role_id = u.role_id
-                WHERE u.user_id = ?
-                """,
-                (rs, rowNum) -> new IdentityApi.UserView(
-                        rs.getLong("user_id"),
-                        rs.getString("full_name"),
-                        rs.getString("phone"),
-                        rs.getString("email"),
-                        rs.getString("role_code"),
-                        rs.getString("role_name"),
-                        rs.getBoolean("is_active")
-                ),
-                id
+        return userRepository.findById(id).map(IdentityApiImpl::toView);
+    }
+
+    @Override
+    public List<Long> listAdminUserIds() {
+        return userRepository.findAllWithRoleOrdered().stream()
+                .filter(u -> u.isActive() && "ADMIN".equals(u.getRole().getRoleCode()))
+                .map(User::getUserId)
+                .toList();
+    }
+
+    @Override
+    public List<UserView> listUsersByRole(String roleCode) {
+        if (roleCode == null || roleCode.isBlank()) {
+            return List.of();
+        }
+        String code = roleCode.trim().toUpperCase();
+        return userRepository.findAllWithRoleOrdered().stream()
+                .filter(u -> u.isActive() && code.equals(u.getRole().getRoleCode()))
+                .map(IdentityApiImpl::toView)
+                .toList();
+    }
+
+    @Override
+    public Map<Long, UserView> findUsersByIds(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, UserView> result = new HashMap<>();
+        for (User u : userRepository.findAllById(userIds)) {
+            result.put(u.getUserId(), toView(u));
+        }
+        return result;
+    }
+
+    private static IdentityApi.UserView toView(User u) {
+        return new IdentityApi.UserView(
+                u.getUserId(),
+                u.getFullName(),
+                u.getPhone(),
+                u.getEmail(),
+                u.getRole().getRoleCode(),
+                u.getRole().getRoleName(),
+                u.isActive()
         );
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 }

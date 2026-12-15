@@ -1,6 +1,8 @@
 package com.pigit.identity.infrastructure;
 
 import com.pigit.identity.UserPrincipal;
+import com.pigit.identity.domain.User;
+import com.pigit.shared.time.BusinessClock;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -8,7 +10,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
@@ -16,17 +17,21 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.List;
+import java.util.Optional;
 
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private final JwtService jwtService;
-    private final JdbcTemplate jdbc;
+    public static final String SSE_TICKET_COOKIE = "pigit_sse_ticket";
 
-    public JwtAuthFilter(JwtService jwtService, JdbcTemplate jdbc) {
+    private final JwtService jwtService;
+    private final UserRepository userRepository;
+    private final BusinessClock clock;
+
+    public JwtAuthFilter(JwtService jwtService, UserRepository userRepository, BusinessClock clock) {
         this.jwtService = jwtService;
-        this.jdbc = jdbc;
+        this.userRepository = userRepository;
+        this.clock = clock;
     }
 
     @Override
@@ -35,37 +40,28 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String token = extractToken(request);
-        if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+        TokenCandidate candidate = extractToken(request);
+        if (candidate != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
-                Claims claims = jwtService.parseClaims(token);
-                Long userId = Long.valueOf(claims.getSubject());
-
-                List<UserPrincipal> found = jdbc.query(
-                        """
-                        SELECT u.user_id, u.phone, u.full_name, r.role_code, r.role_name, u.is_active
-                        FROM users u JOIN roles r ON r.role_id = u.role_id
-                        WHERE u.user_id = ? AND u.is_active = TRUE
-                          AND (u.locked_until IS NULL OR u.locked_until < UTC_TIMESTAMP())
-                        """,
-                        (rs, rowNum) -> new UserPrincipal(
-                                rs.getLong("user_id"),
-                                rs.getString("phone"),
-                                rs.getString("full_name"),
-                                rs.getString("role_code"),
-                                rs.getString("role_name"),
-                                rs.getBoolean("is_active")
-                        ),
-                        userId
-                );
-
-                if (!found.isEmpty()) {
-                    UserPrincipal principal = found.get(0);
-                    UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                            principal, null, principal.getAuthorities()
-                    );
-                    auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                    SecurityContextHolder.getContext().setAuthentication(auth);
+                Claims claims = jwtService.parseClaims(candidate.value());
+                boolean allowed = switch (candidate.kind()) {
+                    case ACCESS -> jwtService.isAccessToken(claims);
+                    case SSE_STREAM -> jwtService.isSseStreamTicket(claims) && isNotificationsStream(request);
+                };
+                if (allowed) {
+                    Long userId = Long.valueOf(claims.getSubject());
+                    Optional<User> found = userRepository.findById(userId);
+                    if (found.isPresent()) {
+                        User user = found.get();
+                        if (user.isActive() && !user.isLockedAt(clock.now())) {
+                            UserPrincipal principal = user.toPrincipal();
+                            UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                    principal, null, principal.getAuthorities()
+                            );
+                            auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                            SecurityContextHolder.getContext().setAuthentication(auth);
+                        }
+                    }
                 }
             } catch (JwtException | IllegalArgumentException ignored) {
                 // Invalid or expired token -> stay unauthenticated
@@ -74,18 +70,39 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private String extractToken(HttpServletRequest request) {
+    private TokenCandidate extractToken(HttpServletRequest request) {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
-            return header.substring(7).trim();
+            return new TokenCandidate(header.substring(7).trim(), TokenKind.ACCESS);
+        }
+        // SSE EventSource cannot set Authorization — use short-lived HttpOnly cookie (never query JWT)
+        if (isNotificationsStream(request) && request.getCookies() != null) {
+            for (Cookie c : request.getCookies()) {
+                if (SSE_TICKET_COOKIE.equals(c.getName()) && c.getValue() != null && !c.getValue().isBlank()) {
+                    return new TokenCandidate(c.getValue().trim(), TokenKind.SSE_STREAM);
+                }
+            }
         }
         if (request.getCookies() != null) {
             for (Cookie c : request.getCookies()) {
                 if ("pigit_token".equals(c.getName()) && c.getValue() != null && !c.getValue().isBlank()) {
-                    return c.getValue();
+                    return new TokenCandidate(c.getValue().trim(), TokenKind.ACCESS);
                 }
             }
         }
         return null;
+    }
+
+    private static boolean isNotificationsStream(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.contains("/api/notifications/stream");
+    }
+
+    private enum TokenKind {
+        ACCESS,
+        SSE_STREAM
+    }
+
+    private record TokenCandidate(String value, TokenKind kind) {
     }
 }

@@ -1,205 +1,369 @@
 package com.pigit.identity.application;
 
 import com.pigit.identity.UserPrincipal;
-import com.pigit.identity.infrastructure.JwtService;
-import com.pigit.identity.infrastructure.SecurityAuditService;
+import com.pigit.identity.domain.User;
+import com.pigit.identity.infrastructure.*;
+import com.pigit.identity.web.dto.AuthDtos.*;
+import com.pigit.shared.web.dto.MessageResponse;
+import com.pigit.shared.config.BusinessProperties;
+import com.pigit.shared.exception.BusinessException;
+import com.pigit.shared.exception.ErrorCode;
+import com.pigit.shared.time.BusinessClock;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 @Service
 public class AuthService {
 
-    private static final int MAX_FAILED_ATTEMPTS = 5;
-    private static final int LOCK_MINUTES = 15;
-
     private final JdbcTemplate jdbc;
+    private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
+    private final TotpService totpService;
+    private final AesGcmCryptoService cryptoService;
     private final SecurityAuditService auditService;
+    private final BusinessProperties businessProperties;
+    private final BusinessClock clock;
 
     public AuthService(
             JdbcTemplate jdbc,
+            UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            SecurityAuditService auditService
+            RefreshTokenService refreshTokenService,
+            TotpService totpService,
+            AesGcmCryptoService cryptoService,
+            SecurityAuditService auditService,
+            BusinessProperties businessProperties,
+            BusinessClock clock
     ) {
         this.jdbc = jdbc;
+        this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
+        this.totpService = totpService;
+        this.cryptoService = cryptoService;
         this.auditService = auditService;
+        this.businessProperties = businessProperties;
+        this.clock = clock;
     }
 
-    public Map<String, Object> health() {
+    public HealthResponse health() {
         Integer ok = jdbc.queryForObject("SELECT 1", Integer.class);
-        return Map.of("status", "UP", "database", ok != null && ok == 1 ? "CONNECTED" : "DOWN");
+        return new HealthResponse("UP", ok != null && ok == 1 ? "CONNECTED" : "DOWN");
     }
 
-    public ResponseEntity<Map<String, Object>> login(
-            Map<String, String> body,
+    @Transactional(noRollbackFor = BusinessException.class)
+    public LoginResponse login(
+            LoginRequest body,
             HttpServletRequest request,
             HttpServletResponse response
     ) {
-        String identifier = body.getOrDefault("identifier", body.getOrDefault("email", "")).trim();
-        String password = body.getOrDefault("password", "");
-        String ip = request.getRemoteAddr();
-
-        if (identifier.isEmpty() || password.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng nhập số điện thoại/email và mật khẩu."));
+        String identifier = body.resolvedIdentifier();
+        if (identifier.isEmpty()) {
+            throw BusinessException.badRequest(ErrorCode.VALIDATION_ERROR, "Vui lòng nhập số điện thoại hoặc email.");
         }
 
         String normalized = "admin".equalsIgnoreCase(identifier) ? "admin@pigit.vn" : identifier;
+        String ip = request.getRemoteAddr();
+        Instant now = clock.now();
 
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                """
-                SELECT u.user_id, u.full_name, u.phone, u.email, u.password_hash,
-                       u.is_active, u.failed_login_attempts, u.locked_until,
-                       r.role_code, r.role_name
-                FROM users u JOIN roles r ON r.role_id = u.role_id
-                WHERE u.phone = ? OR LOWER(u.email) = LOWER(?)
-                LIMIT 1
-                """,
-                normalized, normalized
-        );
-
-        if (rows.isEmpty()) {
-            auditService.log(null, "LOGIN_FAILED", "users", null, ip);
-            return ResponseEntity.status(401).body(Map.of("error", "Tài khoản hoặc mật khẩu không đúng."));
+        User user = userRepository.findByPhoneOrEmailIgnoreCase(normalized).orElse(null);
+        if (user == null) {
+            auditService.log(null, "LOGIN_FAILED", "users", null, null, Map.of("identifier", identifier), ip);
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, "Tài khoản hoặc mật khẩu không đúng.");
         }
 
-        Map<String, Object> user = rows.get(0);
-        Long userId = ((Number) user.get("user_id")).longValue();
-        boolean isActive = Boolean.TRUE.equals(user.get("is_active"));
-        if (!isActive) {
-            auditService.log(userId, "LOGIN_BLOCKED_INACTIVE", "users", userId, ip);
-            return ResponseEntity.status(403).body(Map.of("error", "Tài khoản đang bị tạm khóa. Vui lòng liên hệ chủ đại lý."));
+        if (!user.isActive()) {
+            auditService.log(user.getUserId(), "LOGIN_BLOCKED_INACTIVE", "users", user.getUserId(), ip);
+            throw BusinessException.forbidden("Tài khoản đang bị tạm khóa. Vui lòng liên hệ chủ đại lý.");
         }
 
-        Object lockedUntilObj = user.get("locked_until");
-        if (lockedUntilObj instanceof Timestamp ts && ts.toInstant().isAfter(Instant.now())) {
-            auditService.log(userId, "LOGIN_BLOCKED_LOCKED", "users", userId, ip);
-            return ResponseEntity.status(423).body(Map.of(
-                    "error", "Tài khoản tạm khóa 15 phút do nhập sai mật khẩu quá 5 lần. Vui lòng thử lại sau."
-            ));
+        int maxAttempts = businessProperties.auth().maxFailedLoginAttempts();
+        int lockMinutes = businessProperties.auth().lockDurationMinutes();
+
+        if (user.isLockedAt(now)) {
+            auditService.log(user.getUserId(), "LOGIN_BLOCKED_LOCKED", "users", user.getUserId(), ip);
+            throw new BusinessException(
+                    ErrorCode.ACCOUNT_LOCKED,
+                    HttpStatus.LOCKED,
+                    "Tài khoản tạm khóa " + lockMinutes + " phút do nhập sai mật khẩu quá " + maxAttempts + " lần. Vui lòng thử lại sau."
+            );
         }
 
-        String hash = (String) user.get("password_hash");
-        if (!passwordEncoder.matches(password, hash)) {
-            int attempts = ((Number) user.get("failed_login_attempts")).intValue() + 1;
-            if (attempts >= MAX_FAILED_ATTEMPTS) {
-                jdbc.update(
-                        "UPDATE users SET failed_login_attempts = ?, locked_until = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE) WHERE user_id = ?",
-                        attempts, LOCK_MINUTES, userId
-                );
-            } else {
-                jdbc.update("UPDATE users SET failed_login_attempts = ? WHERE user_id = ?", attempts, userId);
-            }
-            auditService.log(userId, "LOGIN_FAILED", "users", userId, ip);
-            int remaining = Math.max(0, MAX_FAILED_ATTEMPTS - attempts);
+        if (!passwordEncoder.matches(body.password(), user.getPasswordHash())) {
+            int attempts = user.recordFailedLogin(maxAttempts, lockMinutes, now);
+            userRepository.save(user);
+            auditService.log(
+                    user.getUserId(),
+                    "LOGIN_FAILED",
+                    "users",
+                    user.getUserId(),
+                    null,
+                    Map.of("failedAttempts", attempts),
+                    ip
+            );
+            int remaining = Math.max(0, maxAttempts - attempts);
             String msg = remaining == 0
-                    ? "Sai mật khẩu 5 lần liên tiếp. Tài khoản đã bị tạm khóa 15 phút."
+                    ? "Sai mật khẩu " + maxAttempts + " lần liên tiếp. Tài khoản đã bị tạm khóa " + lockMinutes + " phút."
                     : "Mật khẩu chưa đúng. Bạn còn " + remaining + " lần thử.";
-            return ResponseEntity.status(401).body(Map.of("error", msg));
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, msg);
         }
 
-        jdbc.update(
-                "UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = UTC_TIMESTAMP() WHERE user_id = ?",
-                userId
+        // Constraint C7: Admin account MUST authenticate with TOTP MFA
+        if (user.getRole().isAdmin()) {
+            String mfaToken = jwtService.generateMfaChallengeToken(user.getUserId());
+            if (!user.isMfaEnabled()) {
+                String secret;
+                if (user.getMfaSecretEnc() != null && user.getMfaSecretEnc().length > 0) {
+                    secret = cryptoService.decrypt(user.getMfaSecretEnc());
+                } else {
+                    secret = totpService.generateSecret();
+                    user.stageMfaSecret(cryptoService.encrypt(secret), now);
+                    userRepository.save(user);
+                }
+                String label = user.getEmail() != null ? user.getEmail() : user.getPhone();
+                String otpAuthUri = totpService.buildOtpAuthUri(label, secret);
+                auditService.log(user.getUserId(), "ADMIN_MFA_SETUP_CHALLENGE", "users", user.getUserId(), ip);
+                return LoginResponse.mfaSetupChallenge(mfaToken, otpAuthUri, secret);
+            }
+            auditService.log(user.getUserId(), "ADMIN_MFA_CHALLENGE", "users", user.getUserId(), ip);
+            return LoginResponse.mfaChallenge(mfaToken);
+        }
+
+        return completeAuthenticatedLogin(user, request, response, now);
+    }
+
+    @Transactional(noRollbackFor = BusinessException.class)
+    public LoginResponse verifyMfaLogin(
+            MfaVerifyRequest body,
+            HttpServletRequest request,
+            HttpServletResponse response
+    ) {
+        Claims claims;
+        try {
+            claims = jwtService.parseClaims(body.mfaToken());
+        } catch (JwtException | IllegalArgumentException ex) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, "Phiên xác thực MFA đã hết hạn hoặc không hợp lệ.");
+        }
+
+        if (!jwtService.isMfaChallengeToken(claims)) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, "Token không hợp lệ cho bước xác thực MFA.");
+        }
+
+        Long userId = Long.valueOf(claims.getSubject());
+        Instant now = clock.now();
+        String ip = request.getRemoteAddr();
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, "Tài khoản không tồn tại."));
+
+        if (!user.isActive() || user.isLockedAt(now)) {
+            throw BusinessException.forbidden("Tài khoản đang bị khóa hoặc ngừng hoạt động.");
+        }
+
+        if (user.getMfaSecretEnc() == null || user.getMfaSecretEnc().length == 0) {
+            throw new BusinessException(ErrorCode.MFA_REQUIRED, HttpStatus.BAD_REQUEST, "Tài khoản chưa được thiết lập khóa MFA.");
+        }
+
+        String secret = cryptoService.decrypt(user.getMfaSecretEnc());
+        if (!totpService.verifyCode(secret, body.code(), now)) {
+            auditService.log(user.getUserId(), "MFA_VERIFY_FAILED", "users", user.getUserId(), ip);
+            throw new BusinessException(ErrorCode.INVALID_MFA_CODE, HttpStatus.UNAUTHORIZED, "Mã OTP không chính xác hoặc đã hết hạn.");
+        }
+
+        if (!user.isMfaEnabled()) {
+            user.confirmStagedMfa(now);
+            auditService.log(
+                    user.getUserId(),
+                    "MFA_ENABLED",
+                    "users",
+                    user.getUserId(),
+                    Map.of("mfaEnabled", false),
+                    Map.of("mfaEnabled", true),
+                    ip
+            );
+        }
+
+        return completeAuthenticatedLogin(user, request, response, now);
+    }
+
+    @Transactional
+    public MfaSetupResponse setupMfa(UserPrincipal principal, HttpServletRequest request) {
+        User user = userRepository.findById(principal.userId())
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản."));
+        String secret = totpService.generateSecret();
+        user.stageMfaSecret(cryptoService.encrypt(secret), clock.now());
+        userRepository.save(user);
+
+        String label = user.getEmail() != null ? user.getEmail() : user.getPhone();
+        String otpAuthUri = totpService.buildOtpAuthUri(label, secret);
+        auditService.log(user.getUserId(), "MFA_SETUP_INITIATED", "users", user.getUserId(), request.getRemoteAddr());
+        return new MfaSetupResponse(
+                otpAuthUri,
+                secret,
+                "Quét mã QR bằng Google Authenticator/Authy và nhập mã 6 chữ số để xác nhận."
         );
-        auditService.log(userId, "LOGIN_SUCCESS", "users", userId, ip);
+    }
 
-        UserPrincipal principal = new UserPrincipal(
-                userId,
-                (String) user.get("phone"),
-                (String) user.get("full_name"),
-                (String) user.get("role_code"),
-                (String) user.get("role_name"),
-                true
+    @Transactional
+    public MfaEnabledMessageResponse confirmMfa(UserPrincipal principal, MfaConfirmRequest body, HttpServletRequest request) {
+        User user = userRepository.findById(principal.userId())
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản."));
+        if (user.getMfaSecretEnc() == null || user.getMfaSecretEnc().length == 0) {
+            throw BusinessException.badRequest(ErrorCode.BAD_REQUEST, "Vui lòng khởi tạo MFA trước khi xác nhận.");
+        }
+        String secret = cryptoService.decrypt(user.getMfaSecretEnc());
+        Instant now = clock.now();
+        if (!totpService.verifyCode(secret, body.code(), now)) {
+            throw new BusinessException(ErrorCode.INVALID_MFA_CODE, HttpStatus.BAD_REQUEST, "Mã OTP không đúng.");
+        }
+        boolean previouslyEnabled = user.isMfaEnabled();
+        user.confirmStagedMfa(now);
+        userRepository.save(user);
+        auditService.log(
+                user.getUserId(),
+                "MFA_CONFIRMED",
+                "users",
+                user.getUserId(),
+                Map.of("mfaEnabled", previouslyEnabled),
+                Map.of("mfaEnabled", true),
+                request.getRemoteAddr()
         );
-
-        String token = jwtService.generateToken(principal);
-        ResponseCookie cookie = ResponseCookie.from("pigit_token", token)
-                .httpOnly(true)
-                .sameSite("Lax")
-                .path("/")
-                .maxAge(Duration.ofHours(24))
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-
-        Map<String, Object> profile = buildProfile(principal, (String) user.get("email"));
-        return ResponseEntity.ok(Map.of("token", token, "user", profile));
+        return new MfaEnabledMessageResponse(true, "Đã kích hoạt xác thực 2 lớp (TOTP) thành công.");
     }
 
-    public Map<String, Object> logout(HttpServletResponse response) {
-        ResponseCookie clear = ResponseCookie.from("pigit_token", "")
-                .httpOnly(true)
-                .sameSite("Lax")
-                .path("/")
-                .maxAge(0)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, clear.toString());
-        return Map.of("message", "Đã đăng xuất.");
+    @Transactional(noRollbackFor = BusinessException.class)
+    public LoginResponse refresh(HttpServletRequest request, HttpServletResponse response) {
+        User user = refreshTokenService.rotate(request, response);
+        String accessToken = jwtService.generateAccessToken(user.toPrincipal());
+        return LoginResponse.authenticated(accessToken, jwtService.getAccessExpirationSeconds(), toAuthUserResponse(user));
     }
 
-    public Map<String, Object> me(UserPrincipal principal) {
-        String email = jdbc.queryForObject("SELECT email FROM users WHERE user_id = ?", String.class, principal.userId());
-        return buildProfile(principal, email);
+    @Transactional
+    public MessageResponse logout(HttpServletRequest request, HttpServletResponse response) {
+        refreshTokenService.revokeFromCookie(request, response);
+        return new MessageResponse("Đã đăng xuất.");
     }
 
-    public Map<String, Object> updateProfile(UserPrincipal principal, Map<String, String> body) {
-        String fullName = body.getOrDefault("name", principal.fullName()).trim();
-        String email = body.getOrDefault("email", "").trim();
-        if (fullName.isEmpty()) {
-            throw new IllegalArgumentException("Họ tên không được để trống.");
-        }
-        jdbc.update("UPDATE users SET full_name = ?, email = ? WHERE user_id = ?",
-                fullName, email.isEmpty() ? null : email, principal.userId());
-        return Map.of("message", "Đã cập nhật hồ sơ thành công.", "name", fullName, "email", email);
+    /**
+     * Issues a short-lived SSE stream ticket as HttpOnly cookie (for EventSource).
+     * Call with Bearer access token, then open GET /api/notifications/stream with credentials.
+     */
+    public SseStreamTicketResponse issueSseStreamTicket(UserPrincipal principal, HttpServletResponse response) {
+        String ticket = jwtService.generateSseStreamTicket(principal.userId());
+        long expiresIn = jwtService.getSseStreamTicketExpirationSeconds();
+        refreshTokenService.setSseStreamTicketCookie(response, ticket, expiresIn);
+        return new SseStreamTicketResponse(
+                expiresIn,
+                "Đã cấp ticket SSE. Mở EventSource tới /api/notifications/stream với credentials (không đưa JWT lên query)."
+        );
     }
 
-    public Map<String, Object> changePassword(UserPrincipal principal, Map<String, String> body, HttpServletRequest request) {
-        String current = body.getOrDefault("currentPassword", "");
-        String next = body.getOrDefault("newPassword", "");
-        if (next.length() < 6) {
-            throw new IllegalArgumentException("Mật khẩu mới phải có ít nhất 6 ký tự.");
-        }
-        String hash = jdbc.queryForObject("SELECT password_hash FROM users WHERE user_id = ?", String.class, principal.userId());
-        if (!passwordEncoder.matches(current, hash)) {
+    public AuthUserResponse me(UserPrincipal principal) {
+        User user = userRepository.findById(principal.userId())
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản."));
+        return toAuthUserResponse(user);
+    }
+
+    @Transactional
+    public UpdateProfileResponse updateProfile(
+            UserPrincipal principal,
+            UpdateProfileRequest body,
+            HttpServletRequest request
+    ) {
+        User user = userRepository.findById(principal.userId())
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản."));
+        Map<String, Object> oldValues = profileSnapshot(user);
+        user.updateProfile(body.name(), body.email(), clock.now());
+        userRepository.save(user);
+        auditService.log(
+                user.getUserId(),
+                "UPDATE_PROFILE",
+                "users",
+                user.getUserId(),
+                oldValues,
+                profileSnapshot(user),
+                request.getRemoteAddr()
+        );
+        return new UpdateProfileResponse(
+                "Đã cập nhật hồ sơ thành công.",
+                user.getFullName(),
+                user.getEmail() != null ? user.getEmail() : ""
+        );
+    }
+
+    @Transactional
+    public MessageResponse changePassword(
+            UserPrincipal principal,
+            ChangePasswordRequest body,
+            HttpServletRequest request
+    ) {
+        User user = userRepository.findById(principal.userId())
+                .orElseThrow(() -> BusinessException.notFound("Không tìm thấy tài khoản."));
+        if (!passwordEncoder.matches(body.currentPassword(), user.getPasswordHash())) {
             throw new IllegalArgumentException("Mật khẩu hiện tại không đúng.");
         }
-        jdbc.update("UPDATE users SET password_hash = ? WHERE user_id = ?",
-                passwordEncoder.encode(next), principal.userId());
-        auditService.log(principal.userId(), "PASSWORD_CHANGED", "users", principal.userId(), request.getRemoteAddr());
-        return Map.of("message", "Đã đổi mật khẩu thành công.");
+        user.changePasswordHash(passwordEncoder.encode(body.newPassword()), clock.now());
+        userRepository.save(user);
+        refreshTokenService.revokeAllForUser(user.getUserId());
+        auditService.log(user.getUserId(), "PASSWORD_CHANGED", "users", user.getUserId(), request.getRemoteAddr());
+        return new MessageResponse("Đã đổi mật khẩu thành công.");
     }
 
-    private Map<String, Object> buildProfile(UserPrincipal p, String email) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("userId", p.userId());
-        m.put("id", "PIGIT-" + String.format("%03d", p.userId()));
-        m.put("name", p.fullName());
-        m.put("phone", p.phone());
-        m.put("email", email != null ? email : "");
-        m.put("roleCode", p.roleCode());
-        m.put("role", p.roleName());
-        m.put("avatarText", p.fullName().isEmpty() ? "P" : p.fullName().substring(0, 1).toUpperCase());
-        m.put("defaultRoute", defaultRouteForRole(p.roleCode()));
-        return m;
+    private LoginResponse completeAuthenticatedLogin(
+            User user,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            Instant now
+    ) {
+        user.recordSuccessfulLogin(now);
+        userRepository.save(user);
+        auditService.log(user.getUserId(), "LOGIN_SUCCESS", "users", user.getUserId(), request.getRemoteAddr());
+
+        String accessToken = jwtService.generateAccessToken(user.toPrincipal());
+        refreshTokenService.issueNewFamily(user, request, response);
+        return LoginResponse.authenticated(accessToken, jwtService.getAccessExpirationSeconds(), toAuthUserResponse(user));
     }
 
-    private String defaultRouteForRole(String roleCode) {
+    private static Map<String, Object> profileSnapshot(User user) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("fullName", user.getFullName());
+        map.put("email", user.getEmail());
+        return map;
+    }
+
+    private static AuthUserResponse toAuthUserResponse(User user) {
+        String name = user.getFullName();
+        String roleCode = user.getRole().getRoleCode();
+        return new AuthUserResponse(
+                user.getUserId(),
+                "PIGIT-" + String.format("%03d", user.getUserId()),
+                name,
+                user.getPhone(),
+                user.getEmail() != null ? user.getEmail() : "",
+                roleCode,
+                user.getRole().getRoleName(),
+                user.isMfaEnabled(),
+                name.isEmpty() ? "P" : name.substring(0, 1).toUpperCase(),
+                defaultRouteForRole(roleCode)
+        );
+    }
+
+    private static String defaultRouteForRole(String roleCode) {
         return switch (roleCode) {
             case "ADMIN" -> "/admin/menu";
             case "SENIOR_STAFF" -> "/admin/pos";
