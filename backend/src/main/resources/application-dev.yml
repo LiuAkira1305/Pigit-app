@@ -1,0 +1,14 @@
+# Local / test profile only. Do NOT use these values in production.
+jwt:
+  secret: "dev-only-jwt-secret-at-least-32-bytes-long!!"
+
+pigit:
+  security:
+    cookie-secure: false
+    mfa-encryption-key-base64: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

@@ -51,15 +51,20 @@ const DraftLedgerPage = () => {
   }, [loadDrafts]);
 
   const pendingDrafts = drafts.filter((d) => d.status === 'PENDING');
-  const overLimitCount = pendingDrafts.filter((d) => Number(d.current_debt) + Number(d.amount) > Number(d.credit_limit)).length;
   const confirmedCount = drafts.filter((d) => d.status === 'CONFIRMED').length;
   const adjustedCount = drafts.filter((d) => d.status === 'ADJUSTED').length;
 
   const filteredDrafts = drafts.filter((d) => statusFilter === 'ALL' || d.status === statusFilter);
 
+  const isCounterSaleDraft = (draft) =>
+    draft?.is_counter_sale === true || draft?.draft_kind === 'COUNTER_SALE';
+
   const handleConfirmCommit = async (draft) => {
     try {
-      const res = await apiFetch(`/drafts/${draft.draft_id}/confirm`, { method: 'POST' });
+      const path = isCounterSaleDraft(draft)
+        ? `/orders/counter-sale-drafts/${draft.draft_id}/confirm`
+        : `/drafts/${draft.draft_id}/confirm`;
+      const res = await apiFetch(path, { method: 'POST' });
       triggerToast(res.message);
       loadDrafts();
     } catch (err) {
@@ -118,8 +123,8 @@ const DraftLedgerPage = () => {
 
         <div className="card-friendly p-5 border-amber-200 flex items-center justify-between">
           <div>
-            <p className="text-xs text-amber-700 font-bold">Vượt hạn mức nợ cần xem</p>
-            <p className="heading-friendly text-[28px] font-extrabold text-amber-600 mt-1">{overLimitCount} phiếu</p>
+            <p className="text-xs text-amber-700 font-bold">Công nợ trong phiếu chờ</p>
+            <p className="heading-friendly text-[22px] font-extrabold text-amber-600 mt-1">{formatVND(pendingDrafts.filter((d) => d.transaction_type === 'DEBT').reduce((s, d) => s + Number(d.amount), 0))}</p>
             <span className="text-[11px] text-amber-700 font-semibold block mt-1">Chờ chủ đại lý đồng ý</span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center"><AnimatedIcon name="warning" size={28} /></div>
@@ -177,9 +182,7 @@ const DraftLedgerPage = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filteredDrafts.map((d) => {
-                  const over = d.transaction_type === 'DEBT' && Number(d.current_debt) + Number(d.amount) > Number(d.credit_limit);
-                  return (
+                {filteredDrafts.map((d) => (
                     <tr
                       key={d.draft_id}
                       onClick={() => { setSelectedDraft(d); setAdjustedAmount(d.amount); }}
@@ -200,13 +203,9 @@ const DraftLedgerPage = () => {
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-[#0B4E3A]">
                             {d.main_ledger_id ? `SC-${d.main_ledger_id}` : statusLabelMap[d.status]}
                           </span>
-                        ) : over ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
-                            Vượt hạn mức
-                          </span>
                         ) : (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                            Đủ hạn mức
+                            Chờ duyệt
                           </span>
                         )}
                       </td>
@@ -216,8 +215,7 @@ const DraftLedgerPage = () => {
                         </p>
                       </td>
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>
@@ -243,6 +241,14 @@ const DraftLedgerPage = () => {
               <div className="p-4 rounded-2xl bg-[#F6FBF8] border border-[#DFEDE4] space-y-2.5 text-xs">
                 <div className="flex justify-between"><span className="text-gray-500">Khách hàng:</span><span className="font-bold text-gray-900">{selectedDraft.customer_name} ({selectedDraft.customer_phone})</span></div>
                 <div className="flex justify-between"><span className="text-gray-500">Người lập phiếu:</span><span className="font-semibold text-[#0B4E3A]">{selectedDraft.created_by_name}</span></div>
+                <div className="flex justify-between"><span className="text-gray-500">Loại phiếu:</span>
+                  <span className="font-bold text-gray-800">
+                    {isCounterSaleDraft(selectedDraft) ? 'Bán tại quầy (chờ trừ kho)' : 'Nháp sổ thường'}
+                  </span>
+                </div>
+                {isCounterSaleDraft(selectedDraft) && (
+                  <div className="flex justify-between"><span className="text-gray-500">Tiền mặt kèm theo:</span><span className="font-bold text-emerald-700">{formatVND(selectedDraft.cash_amount || 0)}</span></div>
+                )}
                 <div className="flex justify-between"><span className="text-gray-500">Nội dung:</span><span className="font-bold text-gray-800 text-right max-w-[220px]">{selectedDraft.note}</span></div>
                 <div className="flex justify-between pt-2 border-t border-gray-200/70 items-baseline">
                   <span className="font-bold text-gray-700">Số tiền trên phiếu:</span>
@@ -254,13 +260,18 @@ const DraftLedgerPage = () => {
                 isAdmin ? (
                   <div className="space-y-2.5 pt-1">
                     <button onClick={() => handleConfirmCommit(selectedDraft)} className="btn-duo-leaf w-full py-3 text-xs">
-                      <Check size={16} strokeWidth={2.5} /> Duyệt &amp; Ghi vào Sổ chính
+                      <Check size={16} strokeWidth={2.5} />
+                      {isCounterSaleDraft(selectedDraft)
+                        ? 'Duyệt bán tại quầy (trừ kho + DEBT/PAYMENT)'
+                        : 'Duyệt & Ghi vào Sổ chính'}
                     </button>
                     <div className="grid grid-cols-2 gap-2">
-                      <button onClick={() => setAdjustModal(true)} className="py-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 border-2 border-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
-                        <Edit3 size={14} /> Chỉnh tiền &amp; Duyệt
-                      </button>
-                      <button onClick={() => handleCancelDraft(selectedDraft)} className="py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border-2 border-rose-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                      {!isCounterSaleDraft(selectedDraft) && (
+                        <button onClick={() => setAdjustModal(true)} className="py-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 border-2 border-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                          <Edit3 size={14} /> Chỉnh tiền &amp; Duyệt
+                        </button>
+                      )}
+                      <button onClick={() => handleCancelDraft(selectedDraft)} className={`py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border-2 border-rose-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${isCounterSaleDraft(selectedDraft) ? 'col-span-2' : ''}`}>
                         <XCircle size={14} /> Hủy phiếu này
                       </button>
                     </div>

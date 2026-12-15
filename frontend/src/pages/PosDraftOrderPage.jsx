@@ -21,6 +21,8 @@ const PosDraftOrderPage = () => {
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [cart, setCart] = useState([]);
   const [deliveryMode, setDeliveryMode] = useState('COUNTER_PICKUP');
+  /** immediate = chốt ngay; draft = lưu nháp chờ Admin (khi Admin đi vắng) */
+  const [counterCommitMode, setCounterCommitMode] = useState('immediate');
   const [cashDeposit, setCashDeposit] = useState(0);
   const [orderNote, setOrderNote] = useState('Khách lấy cám cho lứa heo đang nuôi');
   const [searchProd, setSearchProd] = useState('');
@@ -87,10 +89,14 @@ const PosDraftOrderPage = () => {
   const newCreditDebt = Math.max(0, subTotalAmount - Number(cashDeposit));
 
   const currentDebt = Number(selectedCustomer?.current_debt || 0);
-  const creditLimit = Number(selectedCustomer?.credit_limit || 80000000);
   const projectedBalance = currentDebt + newCreditDebt;
-  const isCreditLimitExceeded = projectedBalance > creditLimit;
-  const overLimitAmount = projectedBalance - creditLimit;
+
+  const paymentLabel =
+    Number(cashDeposit) <= 0
+      ? 'Mua nợ'
+      : Number(cashDeposit) >= subTotalAmount
+        ? 'Trả đủ tiền mặt'
+        : 'Trả một phần';
 
   const handleStageOrder = async () => {
     if (!selectedCustomer || cart.length === 0) return;
@@ -98,16 +104,41 @@ const PosDraftOrderPage = () => {
     try {
       const summaryText = cart.map((i) => `${i.qty} bao ${i.product_code}`).join(' · ');
       if (deliveryMode === 'COUNTER_PICKUP') {
-        const res = await apiFetch('/drafts', {
-          method: 'POST',
-          body: JSON.stringify({
-            customerId: selectedCustomer.customer_id,
-            transactionType: 'DEBT',
-            amount: newCreditDebt > 0 ? newCreditDebt : subTotalAmount,
-            note: `${summaryText}${orderNote ? ' — ' + orderNote : ''}`
-          })
-        });
-        triggerToast(res.message);
+        const payload = {
+          customerId: selectedCustomer.customer_id,
+          cashAmount: Math.max(0, Number(cashDeposit) || 0),
+          note: `${summaryText}${orderNote ? ' — ' + orderNote : ''}`,
+          items: cart.map((i) => ({
+            productId: i.product_id,
+            qty: i.qty,
+            unitPrice: getUnitSnapshotPrice(i, i.qty)
+          }))
+        };
+        if (counterCommitMode === 'draft') {
+          const res = await apiFetch('/orders/counter-sale-drafts', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          triggerToast(res.message || `Đã lưu nháp bán tại quầy #DN-${res.draftId}`);
+        } else {
+          const res = await apiFetch('/orders/counter-sale', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          const remain = res.remainingDebtAfter != null ? formatVND(res.remainingDebtAfter) : null;
+          triggerToast(
+            res.message ||
+              `Bán tại quầy (${paymentLabel}) thành công` +
+                (remain ? ` · Còn nợ: ${remain}` : '')
+          );
+          const custRes = await apiFetch('/customers');
+          setCustomers(custRes || []);
+          if (custRes?.length && selectedCustomer) {
+            setSelectedCustomer(
+              custRes.find((c) => c.customer_id === selectedCustomer.customer_id) || custRes[0]
+            );
+          }
+        }
       } else {
         const res = await apiFetch('/logistics/orders', {
           method: 'POST',
@@ -124,6 +155,7 @@ const PosDraftOrderPage = () => {
         triggerToast(res.message);
       }
       setCart([]);
+      setCashDeposit(0);
     } catch (err) {
       triggerToast(err.message);
     } finally {
@@ -143,7 +175,8 @@ const PosDraftOrderPage = () => {
       <div className="bg-[#EAF7EF] border-2 border-[#CDE7D7] rounded-3xl px-5 py-3.5 flex items-center gap-3">
         <AnimatedIcon name="sparkles" size={26} />
         <p className="text-xs text-gray-700 leading-relaxed">
-          <strong className="text-[#0B4E3A]">Kết nối dữ liệu thật:</strong> Phiếu lấy tại quầy được lưu vào <strong>Sổ nháp</strong> chờ chủ đại lý duyệt; đơn giao xe tải chuyển thẳng sang <strong>Điều phối giao hàng</strong>.
+          <strong className="text-[#0B4E3A]">Bán tại quầy:</strong> trừ kho ngay · luôn ghi <strong>DEBT</strong> (sản lượng mua) · có tiền mặt thì ghi thêm <strong>PAYMENT</strong>.
+          Đơn giao xe tải chuyển sang <strong>Điều phối giao hàng</strong>.
         </p>
       </div>
 
@@ -160,7 +193,6 @@ const PosDraftOrderPage = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {customers.map((c) => {
                 const isSelected = selectedCustomer?.customer_id === c.customer_id;
-                const over = Number(c.current_debt) > Number(c.credit_limit);
                 return (
                   <div
                     key={c.customer_id}
@@ -171,14 +203,13 @@ const PosDraftOrderPage = () => {
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-extrabold text-xs text-gray-900">{c.full_name}</span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${over ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-[#0B4E3A]'}`}>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-[#0B4E3A]">
                         {c.tier}
                       </span>
                     </div>
                     <p className="text-[11px] text-gray-500 mt-0.5">{c.phone} · {c.address_text}</p>
                     <div className="flex justify-between text-[11px] mt-2 pt-1.5 border-t border-gray-200/60">
                       <span className="text-gray-500">Đang nợ: <strong className="text-gray-800">{formatVND(c.current_debt)}</strong></span>
-                      <span className="text-gray-500">Hạn mức: <strong className="text-[#0B4E3A]">{formatVND(c.credit_limit)}</strong></span>
                     </div>
                   </div>
                 );
@@ -255,6 +286,25 @@ const PosDraftOrderPage = () => {
             </button>
           </div>
 
+          {deliveryMode === 'COUNTER_PICKUP' && (
+            <div className="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-2xl border-2 border-[#DFEDE4]">
+              <button
+                type="button"
+                onClick={() => setCounterCommitMode('immediate')}
+                className={`py-2 px-2 rounded-xl text-[11px] font-bold cursor-pointer ${counterCommitMode === 'immediate' ? 'bg-emerald-700 text-white' : 'text-gray-600'}`}
+              >
+                Chốt ngay (trừ kho)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCounterCommitMode('draft')}
+                className={`py-2 px-2 rounded-xl text-[11px] font-bold cursor-pointer ${counterCommitMode === 'draft' ? 'bg-amber-600 text-white' : 'text-gray-600'}`}
+              >
+                Lưu nháp chờ Admin
+              </button>
+            </div>
+          )}
+
           <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
             {cart.length === 0 ? (
               <p className="text-center py-6 text-xs text-gray-400">Chạm vào mặt hàng bên trái để thêm vào đơn.</p>
@@ -288,29 +338,31 @@ const PosDraftOrderPage = () => {
             </div>
           </div>
 
-          <div className={`p-4 rounded-2xl border-2 text-xs space-y-2 ${isCreditLimitExceeded ? 'bg-rose-50/80 border-rose-200 text-rose-900' : 'bg-[#EEF8F2] border-[#CDE7D7] text-gray-800'}`}>
+          <div className="p-4 rounded-2xl border-2 text-xs space-y-2 bg-[#EEF8F2] border-[#CDE7D7] text-gray-800">
             <div className="flex items-center justify-between font-bold">
-              <span className="flex items-center gap-2"><AnimatedIcon name={isCreditLimitExceeded ? 'warning' : 'check'} size={20} /> Kiểm tra hạn mức:</span>
-              <span className={isCreditLimitExceeded ? 'text-rose-700 font-extrabold' : 'text-[#15803D] font-extrabold'}>
-                {isCreditLimitExceeded ? `Vượt ${formatVND(overLimitAmount)}` : 'Trong hạn mức'}
-              </span>
+              <span className="flex items-center gap-2"><AnimatedIcon name="check" size={20} /> Công nợ sau đơn</span>
             </div>
             <div className="flex justify-between text-[11px]"><span>Đang nợ:</span><span className="font-bold">{formatVND(currentDebt)}</span></div>
             <div className="flex justify-between text-[11px]"><span>Ghi nợ thêm đơn này:</span><span className="font-bold text-[#0B4E3A]">+{formatVND(newCreditDebt)}</span></div>
             <div className="flex justify-between pt-1.5 border-t border-gray-300/60 font-extrabold text-xs">
-              <span>Tổng nợ sau đơn / Hạn mức:</span>
-              <span className={isCreditLimitExceeded ? 'text-rose-600' : 'text-gray-900'}>{formatVND(projectedBalance)} / {formatVND(creditLimit)}</span>
+              <span>Tổng nợ sau đơn:</span>
+              <span className="text-gray-900">{formatVND(projectedBalance)}</span>
             </div>
           </div>
 
           <button
             onClick={handleStageOrder}
-            disabled={submitting || cart.length === 0}
+            disabled={
+              submitting ||
+              cart.length === 0
+            }
             className="btn-duo-leaf w-full py-3.5 text-xs disabled:opacity-60"
           >
             <Send size={15} />
             {deliveryMode === 'COUNTER_PICKUP'
-              ? `Lưu vào Sổ nháp (${formatVND(newCreditDebt)})`
+              ? counterCommitMode === 'draft'
+                ? `Lưu nháp chờ Admin · ${paymentLabel}`
+                : `Chốt bán tại quầy · ${paymentLabel} (nợ thêm ${formatVND(newCreditDebt)})`
               : `Tạo đơn giao xe tải (${totalBags} bao)`}
           </button>
         </div>

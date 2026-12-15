@@ -1,4 +1,4 @@
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = {"identity", "notification", "shared", "warehouse"}
+        allowedDependencies = {"identity", "shared", "warehouse"}
 )
 package com.pigit.farm;
